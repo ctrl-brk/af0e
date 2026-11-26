@@ -64,9 +64,6 @@ export interface QsoEditParams {
     mode?: string;
   },
   potaActivation?: PotaActivationModel;
-  huntingStationCall?: string;
-  //we might be hunting, but at the same time activating. Need the component to work in hunting mode, but add activationId when saving.
-  huntingFromActivationId?: number;
 }
 
 @Component({
@@ -152,7 +149,7 @@ export class QsoEditComponent implements OnInit {
   protected qslOptions = QSL_OPTIONS;
   protected qslViaOptions = QSL_VIA_OPTIONS;
 
-  protected stationInfo = {stationCall: "AF0E", cwCall: "AF|0|E", operatorCall: "AF0E"};
+  protected stationInfo = {stationCall: "AF0E", cwCall: "AF|0|E", operatorCall: "AF0E", state: "CO"};
 
   protected f2CwMsg = signal<{def: string, alt: string, ctl: string, f6: string}>({def: 'R 73 ee', alt: '', ctl: 'R 73 de AF0E', f6: ''});
   protected f3CwMsg = signal<{def: string, alt: string, ctl: string, f6: string}>({def: '', alt: '', ctl: '', f6: ''});
@@ -176,6 +173,7 @@ export class QsoEditComponent implements OnInit {
     const modeSignal = toSignal<string>(this.qsoForm.get('mode')!.valueChanges, inj);
     const rstSentSignal = toSignal<string>(this.qsoForm.get('rstSent')!.valueChanges, inj);
     const stateSignal = toSignal<string>(this.qsoForm.get('state')!.valueChanges, inj);
+    const myStateSignal = toSignal<string>(this.qsoForm.get('myState')!.valueChanges, inj);
     const nameSignal = toSignal<string>(this.qsoForm.get('name_fmt')!.valueChanges, inj);
     const filterSignal = toSignal(this.qsoForm.get('radioFilter')!.valueChanges, inj);
 
@@ -184,7 +182,7 @@ export class QsoEditComponent implements OnInit {
       if (!p.logId || p.logId !== this._prevParams.logId || p.callSign !== this._prevParams.callSign)
         this.handleLogIdOrCallChange(p);
 
-      if (p.potaActivation?.id !== this._prevParams.potaActivation?.id || p.huntingStationCall !== this._prevParams.huntingStationCall)
+      if (p.potaActivation?.id !== this._prevParams.potaActivation?.id)
         this.handlePotaActivationChange(p);
 
       if (p.tune && p.tune.freqHz !== this._prevParams.tune?.freqHz)
@@ -206,7 +204,7 @@ export class QsoEditComponent implements OnInit {
     }, inj);
 
     effect(() => {
-      this.setExchangeText(rstSentSignal()!, stateSignal()!, nameSignal()!);
+      this.setExchangeText(rstSentSignal()!, stateSignal()!, nameSignal()!, myStateSignal()!);
     }, inj);
 
     effect(() => {
@@ -322,7 +320,7 @@ export class QsoEditComponent implements OnInit {
     }
   }
 
-  private setExchangeText(rstSent: string, state: string, name: string) {
+  private setExchangeText(rstSent: string, state: string, name: string, myState: string) {
     let greet = Utils.getTimeOfDay(state) + Utils.extractNameOrNickname(name);
     const rst = rstSent ? rstSent.replaceAll('9', 'n') : '5nn';
 
@@ -332,24 +330,24 @@ export class QsoEditComponent implements OnInit {
     f2CwText.alt = `R ${greet} 73 ee`;
     this.f2CwMsg.set(f2CwText);
 
+    let stationState = myState;
+    stationState = `${stationState.charAt(0)}|${stationState.charAt(1)}`;
+
     if (this.editMode() === QsoEditMode.PotaHuntingAdd) {
-      const state = 'C|O';
-      f3CwText.def = `R TU ${rst} ${state}`;
-      f3CwText.alt = `R ${greet} UR ${rst} ${state}`;
-      f3CwText.ctl = `R TU ${rst} ${rst} ${state} ${state}`;
+      f3CwText.def = `R TU ${rst} ${stationState}`;
+      f3CwText.alt = `R ${greet} UR ${rst} ${stationState}`;
+      f3CwText.ctl = `R TU ${rst} ${rst} ${stationState} ${stationState}`;
       f3CwText.f6 = '';
 
       this.f3CwMsg.set(f3CwText);
     }
     else if (this.editMode() === QsoEditMode.PotaActivatingAdd) {
       const call = this.cwCallLabel() ? this.cwCallLabel() : '';
-      let state = this.params().potaActivation?.state || 'CO';
-      state = `${state.charAt(0)}|${state.charAt(1)}`;
 
-      f3CwText.def = `${call} TU ${rst} ${state}`;
-      f3CwText.alt = `${call} ${greet} UR ${rst} ${state}`;
-      f3CwText.ctl = `${call} TU ${rst} ${rst} ${state} ${state}`;
-      f3CwText.f6 = `TU ${rst} ${state}`;
+      f3CwText.def = `${call} TU ${rst} ${stationState}`;
+      f3CwText.alt = `${call} ${greet} UR ${rst} ${stationState}`;
+      f3CwText.ctl = `${call} TU ${rst} ${rst} ${stationState} ${stationState}`;
+      f3CwText.f6 = `TU ${rst} ${stationState}`;
 
       this.f3CwMsg.set(f3CwText);
     }
@@ -776,9 +774,6 @@ export class QsoEditComponent implements OnInit {
     if (qsoCreated)
       return;
 
-    if (!activationId)
-      activationId = this.params().huntingFromActivationId || 0;
-
     this.createQso(formValue, activationId, true);
   }
 
@@ -870,13 +865,13 @@ export class QsoEditComponent implements OnInit {
       cqZone: '',
       ituZone: '',
       dxcc: '',
-      myCity: act?.city || 'Broomfield',
-      myCounty: act?.county || 'Broomfield',
-      myState: act?.state || 'CO',
+      myCity: act != undefined ? act.city : 'Broomfield',
+      myCounty: act != undefined ? act.county : 'Broomfield',
+      myState: act != undefined ? act.state : 'CO',
       myCountry: 'United States',
       myCqZone: '4',
       myItuZone: '7',
-      myGrid:  act?.grid || 'DM79lw',
+      myGrid:  act != undefined ? act.grid : 'DM79lw',
       stationCallsign: this.stationInfo.stationCall || 'AF0E',
       operatorCallsign: this.stationInfo.operatorCall || this.stationInfo.stationCall || 'AF0E',
       qslSent: 'N',
@@ -1025,28 +1020,25 @@ export class QsoEditComponent implements OnInit {
         else
           this.sendCw('?');
         break;
-      case 'K':
-      case 'k':
-      case 'Л':
-      case 'л':
+      case 'K': case 'k': case 'Л': case 'л':
         if ($event.ctrlKey) {
           handled = true;
           this.cwTextVisible.set(true);
         }
         break;
-      case 'E':
-      case 'e':
-      case 'У':
-      case 'у':
+      case 'D': case 'd': case 'В': case 'в':
+        if ($event.ctrlKey) {
+          handled = true;
+          this.sendCw('DE', false, false);
+        }
+        break;
+      case 'E': case 'e': case 'У': case 'у':
         if ($event.ctrlKey) {
           handled = true;
           this.sendCw('E|E', false, false);
         }
         break;
-      case 'R':
-      case 'r':
-      case 'К':
-      case 'к':
+      case 'R': case 'r': case 'К': case 'к':
         if ($event.ctrlKey) {
           handled = true;
           this.sendCw('RRR', false, false);
@@ -1127,10 +1119,11 @@ export class QsoEditComponent implements OnInit {
 
   private handlePotaActivationChange(p: QsoEditParams) {
     const act: PotaActivationModel = p.potaActivation!;
-    const stationCall = act.stationCallsign?.trim() || p.huntingStationCall?.trim() || 'AF0E';
+    const stationCall = act.stationCallsign?.trim() || 'AF0E';
     const operatorCall = act.operatorCallsign?.trim() || stationCall;
+    const state = act.state?.trim() || 'CO';
 
-    this.stationInfo = {stationCall, cwCall: stationCall === 'AF0E' ? 'AF|0|E' : this.escapeCw(stationCall), operatorCall};
+    this.stationInfo = {stationCall, cwCall: stationCall === 'AF0E' ? 'AF|0|E' : this.escapeCw(stationCall), operatorCall, state};
 
     this.qsoForm.patchValue({
       stationCallsign: stationCall,
@@ -1143,6 +1136,7 @@ export class QsoEditComponent implements OnInit {
       {emitEvent: false}
     );
 
+    //not sure if this is needed anymore since I added myState signal to generate CW messages
     this.f1Title = `cq POTA de ${stationCall} ${stationCall} k`.replaceAll('0', 'Ø');
     this.f2CwMsg.set({def: 'R 73 ee', alt: '', ctl: `R 73 de ${stationCall}`, f6: ''});
   }

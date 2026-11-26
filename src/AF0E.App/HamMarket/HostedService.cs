@@ -200,7 +200,7 @@ public class HostedService : IHostedService
                 if (!string.IsNullOrWhiteSpace(_settings.Email.Smtp.User))
                     client.Authenticate(_settings.Email.Smtp.User, _settings.Email.Smtp.Password);
 
-                await client.SendAsync(msg);
+                await client.SendAsync(new SmtpSendRequest(msg));
             }
             catch (Exception e)
             {
