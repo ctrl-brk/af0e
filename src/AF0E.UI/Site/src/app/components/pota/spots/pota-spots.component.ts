@@ -34,6 +34,7 @@ import {QsoEditMode} from '../../../shared/qso-edit-mode.enum';
 import {defaultTitle} from '../../../shared/constants';
 import {Refresh} from '@primeicons/angular/refresh';
 import {Plus} from '@primeicons/angular/plus';
+import {PotaActivationModel} from '../../../models/pota-activation.model';
 
 @Component({
   templateUrl: './pota-spots.component.html',
@@ -73,8 +74,7 @@ export class PotaSpotsComponent implements OnInit, OnDestroy {
   private _clickedCallSigns = signal<Record<string, true>>({});
   private _spotFreq = 0;
   private _spotParkNum = '';
-  private _huntingActivationId: number|undefined = undefined;
-  private _huntingStationCall: string|undefined = undefined;
+  private _activation: PotaActivationModel|undefined = undefined;
 
   protected spots = computed(() => {
     const all = this._allSpots();
@@ -147,10 +147,12 @@ export class PotaSpotsComponent implements OnInit, OnDestroy {
     this._titleSvc.setTitle('AFØE - POTA | Spots');
 
     const activationId = this._activatedRoute.snapshot.queryParamMap.get('activationId');
-    if (activationId) this._huntingActivationId = parseInt(activationId);
-
-    const stationCall = this._activatedRoute.snapshot.queryParamMap.get('stationCall');
-    if (stationCall) this._huntingStationCall = stationCall;
+    if (activationId) {
+      this._potaSvc.getActivation(parseInt(activationId)).subscribe({
+        next: (r: PotaActivationModel) => this._activation = r,
+        error: e=> Utils.showErrorMessage(e, this._ntfSvc, this._log),
+      });
+    }
 
     this.refreshSpots();
 
@@ -166,7 +168,7 @@ export class PotaSpotsComponent implements OnInit, OnDestroy {
 
   protected refreshSpots() {
     this.isRefreshing.set(true);
-    this._potaSvc.getActivity( this._huntingActivationId, undefined, undefined, this.showDups()).subscribe({
+    this._potaSvc.getActivity(this._activation?.id, undefined, undefined, this.showDups()).subscribe({
       next: (r: PotaActivityStatsModel[]) => {
         this._allSpots.set(r);
         this.isRefreshing.set(false);
@@ -190,7 +192,7 @@ export class PotaSpotsComponent implements OnInit, OnDestroy {
     });
 
     this.rememberClickedCallSign(callSign);
-    this.qsoEditParams.set({callSign, huntingFromActivationId: this._huntingActivationId, huntingStationCall: this._huntingStationCall});
+    this.qsoEditParams.set({callSign, potaActivation: this._activation});
     this.qsoEditVisible.set(true);
   }
 
@@ -211,7 +213,7 @@ export class PotaSpotsComponent implements OnInit, OnDestroy {
   }
 
   protected onAddQso() {
-    this.qsoEditParams.set({huntingFromActivationId: this._huntingActivationId, huntingStationCall: this._huntingStationCall});
+    this.qsoEditParams.set({potaActivation: this._activation});
     this.qsoEditVisible.set(true);
   }
 

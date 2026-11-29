@@ -7,6 +7,7 @@ using Logbook.Api.Handlers;
 using Logbook.Api.Models;
 using Logbook.Api.Realtime;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace AF0E.LogbookApi.UnitTests;

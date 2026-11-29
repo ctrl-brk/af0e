@@ -37,7 +37,7 @@ public sealed class SmtpEmailSender(IOptions<AppSettings> options) : IEmailSende
             if (!string.IsNullOrWhiteSpace(_settings.Smtp.User))
                 await client.AuthenticateAsync(_settings.Smtp.User, _settings.Smtp.Password ?? string.Empty, cancellationToken);
 
-            await client.SendAsync(message, cancellationToken);
+            await client.SendAsync(new SmtpSendRequest(message), cancellationToken);
         }
         finally
         {

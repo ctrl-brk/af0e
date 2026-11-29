@@ -8,8 +8,8 @@ namespace AF0E.LogbookApi.UnitTests;
 #pragma warning disable CA1707 // Allow underscores in test method names for readability
 
 [SuppressMessage("Usage", "CA2234:Pass system uri objects instead of strings")]
+[Collection(nameof(WebApplicationCollection))]
 public class GridEndpointIntegrationTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
 {
     private readonly HttpClient _client = factory.CreateClient();
 
@@ -157,4 +157,3 @@ public class GridEndpointIntegrationTests(WebApplicationFactory<Program> factory
         Assert.Equal(6, gridSquare!.Length);
     }
 }
-

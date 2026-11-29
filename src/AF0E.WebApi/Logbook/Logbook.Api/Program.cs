@@ -118,6 +118,22 @@ try
                 NameClaimType = "name",
                 RoleClaimType = builder.Configuration["Auth0:RoleClaimType"],
             };
+            options.Events = new JwtBearerEvents
+            {
+                OnMessageReceived = context =>
+                {
+                    // Browser WebSocket/SSE transports send tokens in the query string, not an Authorization header.
+                    // Accept them only for this hub so authentication stays consistent with negotiation.
+                    var accessToken = context.Request.Query["access_token"];
+                    if (!string.IsNullOrEmpty(accessToken)
+                        && context.Request.Path.StartsWithSegments("/api/hubs/logbook"))
+                    {
+                        context.Token = accessToken;
+                    }
+
+                    return Task.CompletedTask;
+                }
+            };
         })
         .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationDefaults.Scheme, _ => { });
 
@@ -185,6 +201,7 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Host terminated unexpectedly");
+    throw;
 }
 finally
 {
