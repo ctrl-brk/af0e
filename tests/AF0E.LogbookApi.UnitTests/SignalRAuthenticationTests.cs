@@ -6,8 +6,8 @@ using Microsoft.Extensions.Options;
 
 namespace AF0E.LogbookApi.UnitTests;
 
+[Collection(nameof(WebApplicationCollection))]
 public class SignalRAuthenticationTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
 {
     [Theory]
     [InlineData("/api/hubs/logbook", "?access_token=test-token", "test-token")]

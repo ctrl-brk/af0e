@@ -22,3 +22,7 @@ Verify
 dotnet build "AF0E.slnx"
 dotnet test "AF0E.slnx"
 ```
+
+Logbook API integration tests share a `WebApplicationFactory<Program>` through
+`WebApplicationCollection`. Add new API-hosted test classes to this nonparallel
+collection to avoid competing initialization of the global Serilog bootstrap logger.
