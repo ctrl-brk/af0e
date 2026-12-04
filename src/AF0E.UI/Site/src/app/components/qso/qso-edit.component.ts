@@ -693,6 +693,14 @@ export class QsoEditComponent implements OnInit {
     })
   }
 
+  protected setAttenuator(event: CheckboxChangeEvent) {
+    this._infraSvc.setAttenuator(event.checked).subscribe({
+      error: e => {
+        Utils.showErrorMessage(e, this._ntfSvc, this._log);
+      }
+    })
+  }
+
   protected setAudioPeakFilter(event: CheckboxChangeEvent) {
     this._infraSvc.setAudioPeakFilter(event.checked).subscribe({
       error: e => {

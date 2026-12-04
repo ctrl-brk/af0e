@@ -159,6 +159,8 @@
               <label for="noiseReduction">NR</label>
               <p-checkbox inputId="noiseBlanket" [binary]="true" (onChange)="setNoiseBlanket($event)" />
               <label for="noiseBlanket">NB</label>
+              <p-checkbox inputId="attenuator" [binary]="true" (onChange)="setAttenuator($event)" />
+              <label for="attenuator">ATT</label>
               @if (rcConfig?.activeProfile === 'FTX-1') {
                 <p-checkbox inputId="audioPeak" [binary]="true" (onChange)="setAudioPeakFilter($event)" title="Audio Peak Filter" />
                 <label for="audioPeak">APF</label>

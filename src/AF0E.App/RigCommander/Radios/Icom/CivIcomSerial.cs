@@ -132,6 +132,26 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
         return new IcomRadioStatus(GetFrequency(), mode, filter, GetDataMode(), GetNoiseReduction(), GetNoiseBlanker(), GetSplit());
     }
 
+    public bool GetAttenuator()
+    {
+        var payload = QueryFrameExpecting(
+            requestPayload: [0x11],
+            predicate: p => p.Length >= 1 && p[0] == 0x11);
+
+        if (payload.Length != 2)
+            throw new InvalidDataException("Icom returned an invalid attenuator reply.");
+
+        return payload.Span[1] switch
+        {
+            0x00 => false,
+            0x20 => true,
+            _ => throw new InvalidDataException($"Icom returned an invalid attenuator value 0x{payload.Span[1]:X2}.")
+        };
+    }
+
+    public void SetAttenuator(bool enabled) =>
+        SendFrame([0x11, (byte)(enabled ? 0x20 : 0x00)]);
+
     private bool GetSplit()
     {
         var payload = QueryFrameExpecting(

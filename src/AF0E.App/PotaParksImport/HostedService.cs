@@ -38,6 +38,8 @@ public sealed class HostedService(ILogger<HostedService> logger, IHostApplicatio
         {
             var dryRun = settings.Value.DryRun || _args.Any(x => x.Equals("--dry-run", StringComparison.OrdinalIgnoreCase));
 
+            // ReSharper disable once UsingStatementResourceInitialization
+            // ReSharper disable once ShortLivedHttpClient
             using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(settings.Value.HttpTimeoutSeconds) };
 
             logger.LogDownloading(settings.Value.ParksUrl);
@@ -151,16 +153,17 @@ VALUES
         command.CommandText = "EXEC [dbo].[ImportPotaParks-US]";
 
         await using var reader = await command.ExecuteReaderAsync(ct);
-        if (!await reader.ReadAsync(ct))
+        if (await reader.ReadAsync(ct))
         {
-            logger.LogProcSummaryMissing();
-            return new ImportSummary(0, 0, 0);
+            return new ImportSummary(
+                GetIntOrDefault(reader, "Inserted"),
+                GetIntOrDefault(reader, "Updated"),
+                GetIntOrDefault(reader, "Deactivated"));
         }
 
-        return new ImportSummary(
-            GetIntOrDefault(reader, "Inserted"),
-            GetIntOrDefault(reader, "Updated"),
-            GetIntOrDefault(reader, "Deactivated"));
+        logger.LogProcSummaryMissing();
+        return new ImportSummary(0, 0, 0);
+
     }
 
     private static int GetIntOrDefault(DbDataReader reader, string columnName)

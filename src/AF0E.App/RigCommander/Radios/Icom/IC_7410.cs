@@ -4,7 +4,7 @@ using RigCommander.Contracts;
 namespace RigCommander.Radios.Icom;
 
 // ReSharper disable once InconsistentNaming
-public sealed class IC_7410(string portName, int baudRate, byte radioAddress, byte controllerAddress) : IRadio
+public sealed class IC_7410(string portName, int baudRate, byte radioAddress, byte controllerAddress) : IRadio, IAttenuatorRadio
 {
     private readonly CivIcomSerial _civ = new(portName, baudRate, radioAddress, controllerAddress);
 
@@ -36,6 +36,10 @@ public sealed class IC_7410(string portName, int baudRate, byte radioAddress, by
         var st = _civ.GetStatus();
         return new RadioStatus(st.FrequencyHz, st.DisplayMode, st.Filter, st.DataModeOn, NoiseReductionOn: st.NoiseReductionOn, NoiseBlankerOn: st.NoiseBlankerOn, st.SplitOn);
     }
+
+    public bool GetAttenuator() => _civ.GetAttenuator();
+
+    public void SetAttenuator(bool enabled) => _civ.SetAttenuator(enabled);
 
     private static (IcomMode baseMode, bool dataOn) ParseIcomMode(string modeText)
     {
