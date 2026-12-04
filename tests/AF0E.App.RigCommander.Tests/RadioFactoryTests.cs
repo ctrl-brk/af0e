@@ -1,4 +1,5 @@
 ﻿using FluentAssertions;
+using RigCommander.Abstractions;
 using RigCommander.Radios.Icom;
 using RigCommander.Radios.Yaesu;
 using Xunit;
@@ -28,6 +29,29 @@ public sealed class RadioFactoryTests
         using var radio = RadioFactory.Create(profile);
 
         radio.Should().BeOfType<IC_9100>();
+        radio.Should().BeAssignableTo<IAttenuatorRadio>();
+    }
+
+    [Fact]
+    public void Create_ReturnsIc7410WithAttenuatorSupport()
+    {
+        var profile = new RadioProfileSettings
+        {
+            Name = "IC-7410",
+            Kind = RadioProfileKind.Icom,
+            Icom = new IcomSettings
+            {
+                PortName = "COM20",
+                BaudRate = 19200,
+                RadioAddress = 0x80,
+                ControllerAddress = 0xE0
+            }
+        };
+
+        using var radio = RadioFactory.Create(profile);
+
+        radio.Should().BeOfType<IC_7410>();
+        radio.Should().BeAssignableTo<IAttenuatorRadio>();
     }
 
     [Fact]
@@ -47,6 +71,7 @@ public sealed class RadioFactoryTests
         using var radio = RadioFactory.Create(profile);
 
         radio.Should().BeOfType<FT_897>();
+        radio.Should().NotBeAssignableTo<IAttenuatorRadio>();
     }
 
     [Theory]
@@ -64,5 +89,6 @@ public sealed class RadioFactoryTests
         using var radio = RadioFactory.Create(profile);
 
         radio.Should().BeOfType<FTX_1>();
+        radio.Should().BeAssignableTo<IAttenuatorRadio>();
     }
 }

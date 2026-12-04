@@ -30,6 +30,10 @@ export class InfraService {
     return this._http.post(`${this._infraUrl}/radio/nb`, {enabled: enabled});
   }
 
+  public setAttenuator(enabled: boolean): Observable<any> {
+    return this._http.post(`${this._infraUrl}/radio/att`, {enabled: enabled});
+  }
+
   public setAudioPeakFilter(enabled: boolean): Observable<any> {
     return this._http.post(`${this._infraUrl}/radio/apf`, {enabled: enabled});
   }

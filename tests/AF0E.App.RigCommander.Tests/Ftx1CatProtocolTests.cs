@@ -9,6 +9,43 @@ namespace RigCommander.Tests;
 public sealed class Ftx1CatProtocolTests
 {
     [Theory]
+    [InlineData(false, "RA00;")]
+    [InlineData(true, "RA01;")]
+    public void Attenuator_WritesAndReadsOnOffWithoutChangingOtherSettings(bool enabled, string expected)
+    {
+        var commands = new List<string>();
+        var queries = new List<string>();
+        var cat = new Ftx1CatProtocol(commands.Add, command =>
+        {
+            queries.Add(command);
+            return expected;
+        });
+
+        cat.SetAttenuator(enabled);
+        var actual = cat.GetAttenuator();
+
+        commands.Should().Equal(expected);
+        queries.Should().Equal("RA0;");
+        actual.Should().Be(enabled);
+    }
+
+    [Theory]
+    [InlineData("RA02;")]
+    [InlineData("RA0X;")]
+    [InlineData("RA001;")]
+    [InlineData("RA11;")]
+    [InlineData("RA01")]
+    [InlineData("?;")]
+    public void GetAttenuator_RejectsInvalidReplies(string reply)
+    {
+        var cat = new Ftx1CatProtocol(_ => throw new InvalidOperationException("Unexpected write."), _ => reply);
+
+        var action = () => cat.GetAttenuator();
+
+        action.Should().Throw<InvalidDataException>();
+    }
+
+    [Theory]
     [InlineData(30_000, "FA000030000;")]
     [InlineData(14_250_000, "FA014250000;")]
     [InlineData(470_000_000, "FA470000000;")]

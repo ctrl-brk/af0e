@@ -122,6 +122,26 @@ Read `/radio/frequency` afterward to observe the frequency.
 Unsupported radios, non-CW modes, or ZIN while transmitting return HTTP 400;
 CAT communication failures return HTTP 503. Other radio drivers are unchanged.
 
+## RF attenuator
+
+The FTX-1, IC-9100 and IC-7410 support attenuator control:
+
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| GET | `/radio/att` | Read attenuator on/off |
+| POST | `/radio/att` | Set attenuator with `{"Enabled":true}` or `{"Enabled":false}` |
+
+Both return `{"ok":true,"attenuator":true}` (or `false`). POST sets and
+reads back the setting in one connection, returning success only if it matches.
+The Icom models use their fixed 20 dB attenuator (`11 20` on, `11 00` off);
+the FTX-1 uses CAT `RA01;` / `RA00;` and reads `RA0;`.
+Other settings are unchanged. Use GET `/radio/att` to read this state;
+the existing `/radio/status` response is unchanged.
+
+The FT-897 returns HTTP 400 with an explicit unsupported-control error without
+opening the serial port. Communication failures, invalid replies, and settings
+that fail readback verification return HTTP 503.
+
 ---
 
 # API Summary
@@ -142,6 +162,8 @@ CAT communication failures return HTTP 503. Other radio drivers are unchanged.
 | GET | `/radio/mode` | Read current mode |
 | GET | `/radio/status` | Read full radio state |
 | POST | `/radio/status` | Set frequency and/or mode |
+| GET | `/radio/att` | Read attenuator (FTX-1, IC-9100, IC-7410) |
+| POST | `/radio/att` | Turn attenuator on/off (FTX-1, IC-9100, IC-7410) |
 
 ---
 

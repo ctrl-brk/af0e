@@ -29,7 +29,7 @@ internal static partial class Logging
     [LoggerMessage(Level = LogLevel.Information, Message = "Executing stored procedure [dbo].[ImportPotaParks-US]")]
     public static partial void LogRunningStoredProc(this ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Import completed. Downloaded {downloaded}; proc inserted {inserted}, updated {updated}, deactivated {deactivated}")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Import completed. Downloaded {downloaded}; inserted {inserted}, updated {updated}, deactivated {deactivated}")]
     public static partial void LogCompleted(this ILogger logger, int downloaded, int inserted, int updated, int deactivated);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Stored procedure [dbo].[ImportPotaParks-US] did not return summary counts")]

@@ -11,6 +11,8 @@ public static class RadioEndpoints
 {
     public static void RegisterRadioEndpoints(this WebApplication app, IRadio radio, RigCommanderSettings settings, ILogger logger)
     {
+        app.MapGet("/radio/att", () => GetAttenuator(radio, logger));
+        app.MapPost("/radio/att", (AttenuatorRequest request) => SetAttenuator(request, radio, logger));
         app.MapGet("/radio/apf", () => GetAudioPeakFilter(radio, logger));
         app.MapPost("/radio/apf", (ApfRequest request) => SetAudioPeakFilter(request, radio, logger));
         app.MapPost("/radio/zin", () => AutoZeroBeat(radio, logger));
@@ -283,6 +285,56 @@ public static class RadioEndpoints
 
         app.MapGet("/config", () => Results.Ok(settings))
             .Produces(StatusCodes.Status200OK);
+    }
+
+    private static Results<Ok<AttenuatorResponse>, BadRequest<AttenuatorErrorResponse>, JsonHttpResult<AttenuatorErrorResponse>> GetAttenuator(IRadio radio, ILogger logger)
+    {
+        if (radio is not IAttenuatorRadio attenuator)
+        {
+            logger.LogWarning("[/radio/att GET] The selected radio does not support attenuator control");
+            return TypedResults.BadRequest(new AttenuatorErrorResponse(false, "The selected radio does not support attenuator control."));
+        }
+
+        try
+        {
+            var enabled = radio.WithConnection(attenuator.GetAttenuator);
+            return TypedResults.Ok(new AttenuatorResponse(true, enabled));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[/radio/att GET] Radio unavailable");
+            return TypedResults.Json(new AttenuatorErrorResponse(false, "Failed to read attenuator."),
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static Results<Ok<AttenuatorResponse>, BadRequest<AttenuatorErrorResponse>, JsonHttpResult<AttenuatorErrorResponse>> SetAttenuator(AttenuatorRequest request, IRadio radio, ILogger logger)
+    {
+        if (radio is not IAttenuatorRadio attenuator)
+        {
+            logger.LogWarning("[/radio/att POST] The selected radio does not support attenuator control");
+            return TypedResults.BadRequest(new AttenuatorErrorResponse(false, "The selected radio does not support attenuator control."));
+        }
+
+        try
+        {
+            var enabled = radio.WithConnection(() =>
+            {
+                attenuator.SetAttenuator(request.Enabled);
+                var current = attenuator.GetAttenuator();
+                if (current != request.Enabled)
+                    throw new IOException("The radio did not apply the attenuator setting.");
+
+                return current;
+            });
+            return TypedResults.Ok(new AttenuatorResponse(true, enabled));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[/radio/att POST] Radio unavailable");
+            return TypedResults.Json(new AttenuatorErrorResponse(false, "Failed to set attenuator."),
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
     }
 
     private static Results<Ok<ApfResponse>, BadRequest<CwErrorResponse>, JsonHttpResult<CwErrorResponse>>

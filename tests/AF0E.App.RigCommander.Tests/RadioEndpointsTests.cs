@@ -19,6 +19,98 @@ public sealed class RadioEndpointsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Attenuator_ReturnsVerifiedState(bool enabled)
+    {
+        var commands = new List<string>();
+        var queries = new List<string>();
+        var cat = new Ftx1CatProtocol(commands.Add, command =>
+        {
+            queries.Add(command);
+            return enabled ? "RA01;" : "RA00;";
+        });
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        using var radio = new ProtocolRadio(cat);
+        app.RegisterRadioEndpoints(radio, new RigCommanderSettings(), NullLogger.Instance);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        using var setResponse = await client.PostAsJsonAsync("/radio/att", new AttenuatorRequest(enabled));
+        using var getResponse = await client.GetAsync(new Uri("/radio/att", UriKind.Relative));
+
+        setResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        getResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await setResponse.Content.ReadFromJsonAsync<AttenuatorResponse>()).Should().Be(new AttenuatorResponse(true, enabled));
+        (await getResponse.Content.ReadFromJsonAsync<AttenuatorResponse>()).Should().Be(new AttenuatorResponse(true, enabled));
+        commands.Should().Equal(enabled ? "RA01;" : "RA00;");
+        queries.Should().Equal("RA0;", "RA0;");
+        radio.Connections.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Attenuator_RejectsUnsupportedRadioBeforeConnecting(bool post)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        using var radio = new RejectingRadio(false);
+        app.RegisterRadioEndpoints(radio, new RigCommanderSettings(), NullLogger.Instance);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        using var response = post
+            ? await client.PostAsJsonAsync("/radio/att", new AttenuatorRequest(true))
+            : await client.GetAsync(new Uri("/radio/att", UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = await response.Content.ReadFromJsonAsync<AttenuatorErrorResponse>();
+        error.Should().NotBeNull();
+        error!.Ok.Should().BeFalse();
+        error.Error.Should().Contain("does not support attenuator");
+        radio.Connections.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false, "timeout")]
+    [InlineData(true, "timeout")]
+    [InlineData(false, "invalid")]
+    [InlineData(true, "invalid")]
+    [InlineData(true, "mismatch")]
+    public async Task Attenuator_ReturnsUnavailableForCatFailureOrUnappliedSetting(bool post, string failure)
+    {
+        var cat = new Ftx1CatProtocol(_ => {}, _ => failure switch
+        {
+            "timeout" => throw new TimeoutException("No CAT reply."),
+            "invalid" => "RA02;",
+            "mismatch" => "RA00;",
+            _ => throw new InvalidOperationException("Unexpected failure type.")
+        });
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        using var radio = new ProtocolRadio(cat);
+        app.RegisterRadioEndpoints(radio, new RigCommanderSettings(), NullLogger.Instance);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        using var response = post
+            ? await client.PostAsJsonAsync("/radio/att", new AttenuatorRequest(true))
+            : await client.GetAsync(new Uri("/radio/att", UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await response.Content.ReadFromJsonAsync<AttenuatorErrorResponse>())!.Ok.Should().BeFalse();
+        radio.Connections.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Apf_ReturnsActualStateAndPreservesOtherSettings(bool enabled)
     {
         var commands = new List<string>();
@@ -213,14 +305,21 @@ public sealed class RadioEndpointsTests
         response.StatusCode.Should().Be(expected);
     }
 
-    private sealed class ProtocolRadio(Ftx1CatProtocol cat) : IRadio, ICwAssistRadio
+    private sealed class ProtocolRadio(Ftx1CatProtocol cat) : IRadio, ICwAssistRadio, IAttenuatorRadio
     {
-        public T WithConnection<T>(Func<T> action) => action();
+        public int Connections { get; private set; }
+        public T WithConnection<T>(Func<T> action)
+        {
+            Connections++;
+            return action();
+        }
         public void SetFrequency(long frequencyHz) => cat.SetFrequency(frequencyHz);
         public long GetFrequency() => cat.GetFrequency();
         public void SetMode(string modeText, byte filter) => cat.SetMode(modeText, filter);
         public void SetNoiseReduction(bool enabled) => cat.SetNoiseReduction(enabled);
         public void SetNoiseBlanker(bool enabled) => cat.SetNoiseBlanker(enabled);
+        public bool GetAttenuator() => cat.GetAttenuator();
+        public void SetAttenuator(bool enabled) => cat.SetAttenuator(enabled);
         public bool GetAudioPeakFilter() => cat.GetAudioPeakFilter();
         public void SetAudioPeakFilter(bool enabled) => cat.SetAudioPeakFilter(enabled);
         public void AutoZeroBeat() => cat.AutoZeroBeat();

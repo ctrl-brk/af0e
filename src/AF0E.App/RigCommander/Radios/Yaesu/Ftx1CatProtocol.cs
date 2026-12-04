@@ -71,6 +71,10 @@ internal sealed class Ftx1CatProtocol(Action<string> send, Func<string, string> 
 
     public void SetNoiseBlanker(bool enabled) => SetLevel("NL0", 3, enabled);
 
+    public bool GetAttenuator() => ReadNumber("RA0", 1, 0, 1) == 1;
+
+    public void SetAttenuator(bool enabled) => send(enabled ? "RA01;" : "RA00;");
+
     public bool GetAudioPeakFilter()
     {
         EnsureCwMode();

@@ -6,7 +6,7 @@ using RigCommander.Contracts;
 namespace RigCommander.Radios.Yaesu;
 
 // ReSharper disable once InconsistentNaming
-public sealed class FTX_1 : IRadio, ICwAssistRadio
+public sealed class FTX_1 : IRadio, ICwAssistRadio, IAttenuatorRadio
 {
     private readonly SerialPort _port;
     private readonly Lock _lock = new();
@@ -71,6 +71,10 @@ public sealed class FTX_1 : IRadio, ICwAssistRadio
     public void SetNoiseReduction(bool enabled) => _cat.SetNoiseReduction(enabled);
 
     public void SetNoiseBlanker(bool enabled) => _cat.SetNoiseBlanker(enabled);
+
+    public bool GetAttenuator() => _cat.GetAttenuator();
+
+    public void SetAttenuator(bool enabled) => _cat.SetAttenuator(enabled);
 
     public bool GetAudioPeakFilter() => _cat.GetAudioPeakFilter();
 
