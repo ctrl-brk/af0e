@@ -92,7 +92,7 @@
 
           <div class="line-break"></div>
 
-          <p-floatlabel variant="on">
+          <p-floatlabel class="w-call" variant="on">
             <input
               #callInput
               pInputText
@@ -107,7 +107,7 @@
               tooltipPosition="top"
               autocomplete="off"
             />
-            <label for="call">Call Sign *</label>
+            <label for="call">Call *</label>
           </p-floatlabel>
 
           <p-floatlabel class="w-rst" variant="on">
@@ -126,7 +126,7 @@
               (input)="onRstSentInput()"
               autocomplete="off"
             />
-            <label for="rstSent">RST Sent</label>
+            <label for="rstSent">Sent</label>
           </p-floatlabel>
 
           <p-floatlabel class="w-rst" variant="on">
@@ -144,12 +144,12 @@
               tooltipPosition="top"
               autocomplete="off"
             />
-            <label for="rstRcvd">RST Rcvd</label>
+            <label for="rstRcvd">Rcvd</label>
           </p-floatlabel>
 
           @if (rigReady() && rcConfig?.activeProfile !== 'FT-897') {
             <div class="filters">
-              <label for="filters">Filters:</label>
+              <label for="filters">Filter:</label>
               <p-radiobutton name="fitlers" value="1" formControlName="radioFilter" inputId="fil1" />
               <p-radiobutton name="fitlers" value="2" formControlName="radioFilter" inputId="fil2" />
               <p-radiobutton name="fitlers" value="3" formControlName="radioFilter" inputId="fil3" />
@@ -159,6 +159,11 @@
               <label for="noiseReduction">NR</label>
               <p-checkbox inputId="noiseBlanket" [binary]="true" (onChange)="setNoiseBlanket($event)" />
               <label for="noiseBlanket">NB</label>
+              @if (rcConfig?.activeProfile === 'FTX-1') {
+                <p-checkbox inputId="audioPeak" [binary]="true" (onChange)="setAudioPeakFilter($event)" title="Audio Peak Filter" />
+                <label for="audioPeak">APF</label>
+                <button pButton type="button" iconOnly rounded variant="text" severity="info" style="margin-top:-0.5rem" title="ZIN" (click)="setZeroBeat()"><svg data-p-icon="bullseye"></svg></button>
+              }
             </div>
           }
         </div>

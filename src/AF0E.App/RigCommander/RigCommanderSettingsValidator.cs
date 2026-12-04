@@ -153,6 +153,9 @@ public sealed class RigCommanderSettingsValidator : IValidateOptions<RigCommande
 
         if (yaesu.ReadTimeoutMs <= 0)
             errors.Add($"RigCommander:Profiles[{profile.Name}].Yaesu.ReadTimeoutMs must be greater than zero.");
+
+        if (string.Equals(profile.Name, "FTX-1", StringComparison.OrdinalIgnoreCase) && yaesu.StopBits is not (1 or 2))
+            errors.Add($"RigCommander:Profiles[{profile.Name}].Yaesu.StopBits must be 1 or 2.");
     }
 
     private static bool IsIpv4Multicast(IPAddress address)

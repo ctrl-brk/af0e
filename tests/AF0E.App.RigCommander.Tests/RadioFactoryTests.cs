@@ -48,4 +48,21 @@ public sealed class RadioFactoryTests
 
         radio.Should().BeOfType<FT_897>();
     }
+
+    [Theory]
+    [InlineData("FTX-1", 1)]
+    [InlineData("ftx-1", 2)]
+    public void Create_ReturnsFtx1Radio(string name, int stopBits)
+    {
+        var profile = new RadioProfileSettings
+        {
+            Name = name,
+            Kind = RadioProfileKind.Yaesu,
+            Yaesu = new YaesuSettings { PortName = "COM22", BaudRate = 38400, StopBits = stopBits }
+        };
+
+        using var radio = RadioFactory.Create(profile);
+
+        radio.Should().BeOfType<FTX_1>();
+    }
 }

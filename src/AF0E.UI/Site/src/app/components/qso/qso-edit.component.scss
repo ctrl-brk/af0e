@@ -109,9 +109,10 @@
       }
 
       // Explicit width utilities for deterministic sizing
+      &.w-call { width: 6rem; }
       &.w-datetime { width: 10rem; }
       &.w-date { width: 7rem; }
-      &.w-rst { width: 4.5rem; }
+      &.w-rst { width: 3rem; }
       &.w-freq { width: 7.5rem; }
       &.w-ddl { min-width: 5.5rem; }
       &.w-grid { width: 6rem; }
@@ -170,6 +171,10 @@
     .ml-2 { margin-left: 0.5rem; }
 
     /* Make width utilities affect inner control border widths */
+    > p-floatlabel.w-call {
+      .p-inputtext { width: 6rem }
+    }
+
     > p-floatlabel.w-datetime {
       .p-inputtext { width: 10rem }
     }
@@ -177,7 +182,7 @@
       .p-inputtext { width: 7rem }
     }
     > p-floatlabel.w-rst {
-      .p-inputtext { width: 4.5rem }
+      .p-inputtext { width: 3rem }
     }
     > p-floatlabel.w-freq {
       .p-inputtext { width: 7.5rem }

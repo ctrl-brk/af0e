@@ -25,6 +25,20 @@ app-log-content {
   .header-btn {margin-left: 5px}
 }
 
+.rotating-icon {
+  animation: icon-rotate 0.9s linear infinite;
+  transform-origin: center;
+}
+
+@keyframes icon-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .qsl {
   display: flex;
   justify-content: center;

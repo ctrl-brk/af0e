@@ -98,12 +98,12 @@
     @if (spotDlgVisible()) {
       <div style="margin-top: 1rem;">
         <p-floatlabel variant="on">
-          <input type="text" id="freq" pInputText [(ngModel)]="spotFreq"/>
+          <input type="text" id="freq" pInputText [(ngModel)]="spotFreq" (keydown.enter)="onSpot()"/>
           <label for="freq">Frequency</label>
         </p-floatlabel>
         <br>
         <p-floatlabel variant="on">
-          <input id="cmt" pInputText [(ngModel)]="spotComment"/>
+          <input id="cmt" pInputText [(ngModel)]="spotComment" (keydown.enter)="onSpot()"/>
           <label for="cmt">Comment</label>
         </p-floatlabel>
         <br>

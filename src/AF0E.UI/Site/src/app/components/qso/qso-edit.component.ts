@@ -38,6 +38,7 @@ import {AngleDoubleLeft} from '@primeicons/angular/angle-double-left';
 import {Check} from '@primeicons/angular/check';
 import {Plus} from '@primeicons/angular/plus';
 import {Times} from '@primeicons/angular/times';
+import { Bullseye } from '@primeicons/angular/bullseye';
 import {callSignValidator} from '../../shared/validators';
 import {BAND_OPTIONS, MODE_OPTIONS, QSL_OPTIONS, QSL_VIA_OPTIONS} from '../../shared/qso-options';
 import {QrzDetailsModel} from '../../models/qrz-details.model';
@@ -86,6 +87,7 @@ export interface QsoEditParams {
     Check,
     Plus,
     Times,
+    Bullseye,
     SpaceAsTabDirective,
     SignedNumberInputDirective,
     FormsModule,
@@ -685,6 +687,22 @@ export class QsoEditComponent implements OnInit {
 
   protected setNoiseBlanket(event: CheckboxChangeEvent) {
     this._infraSvc.setNoiseBlanket(event.checked).subscribe({
+      error: e => {
+        Utils.showErrorMessage(e, this._ntfSvc, this._log);
+      }
+    })
+  }
+
+  protected setAudioPeakFilter(event: CheckboxChangeEvent) {
+    this._infraSvc.setAudioPeakFilter(event.checked).subscribe({
+      error: e => {
+        Utils.showErrorMessage(e, this._ntfSvc, this._log);
+      }
+    })
+  }
+
+  protected setZeroBeat() {
+    this._infraSvc.setZeroBeat().subscribe({
       error: e => {
         Utils.showErrorMessage(e, this._ntfSvc, this._log);
       }

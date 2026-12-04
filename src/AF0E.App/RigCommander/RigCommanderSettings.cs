@@ -89,6 +89,7 @@ public sealed class YaesuSettings
 {
     public required string PortName { get; init; }
     public required int BaudRate { get; init; }
+    public int StopBits { get; init; } = 2;
     public bool? DtrEnable { get; init; }
     public bool? RtsEnable { get; init; }
     public int ReplyDelayMs { get; init; } = 40;

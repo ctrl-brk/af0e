@@ -77,4 +77,33 @@ public sealed class RigCommanderSettingsValidatorTests
 
         result.Succeeded.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(0, false)]
+    [InlineData(3, false)]
+    public void Validate_ChecksFtx1StopBits(int stopBits, bool valid)
+    {
+        var settings = new RigCommanderSettings
+        {
+            ListenPort = "5050",
+            ActiveProfile = "FTX-1",
+            Profiles =
+            [
+                new RadioProfileSettings
+                {
+                    Name = "FTX-1",
+                    Kind = RadioProfileKind.Yaesu,
+                    Yaesu = new YaesuSettings { PortName = "COM22", BaudRate = 38400, StopBits = stopBits }
+                }
+            ]
+        };
+
+        var result = _validator.Validate(Options.DefaultName, settings);
+
+        result.Succeeded.Should().Be(valid);
+        if (!valid)
+            result.Failures.Should().Contain(f => f.Contains("StopBits", StringComparison.Ordinal));
+    }
 }
