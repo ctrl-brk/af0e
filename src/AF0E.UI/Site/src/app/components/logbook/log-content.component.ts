@@ -82,6 +82,7 @@ export class LogContentComponent implements OnInit {
   protected lotwDate = signal<Date>(new Date());
   protected lotwDlgVisible = signal(false);
   protected lotwLoading = signal(false);
+  protected adifImportLoading = signal(false);
 
   //selectedId = signal(0);
   loading = signal(false);
@@ -225,6 +226,7 @@ export class LogContentComponent implements OnInit {
     const input = event.target as HTMLInputElement;
     if (!input.files?.length) return;
     const file = input.files[0];
+    this.adifImportLoading.set(true);
 
     this._lbSvc.uploadAdif(null, file).subscribe({
       next: (r: AdifImportResponseModel) => {
@@ -236,8 +238,10 @@ export class LogContentComponent implements OnInit {
         }
         this._ntfSvc.addMessage(new NotificationMessageModel(severity, title, `Total:${r.received} Accepted:${r.accepted} Skipped:${r.skipped.length} Qrz:${r.qrz}`, true));
         this.reloadLog();
+        this.adifImportLoading.set(false);
       },
       error: (e) => {
+        this.adifImportLoading.set(false);
         Utils.showErrorMessage(e, this._ntfSvc, this._log);
       }
     });

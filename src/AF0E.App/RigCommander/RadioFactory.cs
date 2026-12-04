@@ -37,6 +37,16 @@ public static class RadioFactory
             throw new InvalidOperationException($"Profile '{profile.Name}' is missing its Yaesu block.");
 
         var yaesu = profile.Yaesu;
+        if (string.Equals(profile.Name, "FTX-1", StringComparison.OrdinalIgnoreCase))
+            return new FTX_1(
+                portName: yaesu.PortName,
+                baudRate: yaesu.BaudRate,
+                dtrEnable: yaesu.DtrEnable,
+                rtsEnable: yaesu.RtsEnable,
+                replyDelayMs: yaesu.ReplyDelayMs,
+                readTimeoutMs: yaesu.ReadTimeoutMs,
+                stopBits: yaesu.StopBits);
+
         return new FT_897(
             portName: yaesu.PortName,
             baudRate: yaesu.BaudRate,

@@ -14,7 +14,7 @@ var host = new HostBuilder()
         //cfg.SetBasePath(Directory.GetCurrentDirectory()) // this will give current working directory, not the .exe file location
         cfg.SetBasePath(AppContext.BaseDirectory) // .exe file location, alternative is AppDomain.CurrentDomain.BaseDirectory
             .AddJsonFile("appsettings.json", false)
-            .AddJsonFile($"appsettings.{ctx.HostingEnvironment.EnvironmentName}.json", true)
+            .AddJsonFile($"appsettings.{ctx.HostingEnvironment.EnvironmentName}.json", false)
             .AddEnvironmentVariables();
     })
     .ConfigureServices((ctx, svc) =>

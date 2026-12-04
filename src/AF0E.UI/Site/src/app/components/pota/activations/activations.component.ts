@@ -79,12 +79,27 @@ export class PotaActivationsComponent implements OnInit {
   }
 
   protected onSaveNewActivation() {
+    this.trimNewActivationFormValues();
+
+    if (this.newActivationForm().invalid()) return;
+
     this._potaSvc.createActivation(this.newActivationModel()).subscribe({
       next: (id: number) => {
         this._router.navigate(['/pota/activations', id]);
       },
       error: (e) => Utils.showErrorMessage(e, this._ntfSvc, this._log)
     });
+  }
+
+  private trimNewActivationFormValues(): void {
+    this.newActivationForm.parkNumber().value.set(this.newActivationForm.parkNumber().value().trim());
+    this.newActivationForm.grid().value.set(this.newActivationForm.grid().value().trim());
+    this.newActivationForm.county().value.set(this.newActivationForm.county().value().trim());
+    this.newActivationForm.state().value.set(this.newActivationForm.state().value().trim());
+    this.newActivationForm.lat().value.set(this.newActivationForm.lat().value().trim());
+    this.newActivationForm.lon().value.set(this.newActivationForm.lon().value().trim());
+    this.newActivationForm.stationCallsign().value.set(this.newActivationForm.stationCallsign().value().trim());
+    this.newActivationForm.operatorCallsign().value.set(this.newActivationForm.operatorCallsign().value().trim());
   }
 
   protected onCalculateLocation(): void {

@@ -46,8 +46,8 @@
           <svg data-p-icon="plus" aria-hidden="true"></svg>
           <span>QSO</span>
         </button>
-        <button pButton type="button" severity="secondary" class="header-btn" title="Merge ADIF" (click)="adifFileInput.click()">
-          <svg data-p-icon="upload" aria-hidden="true"></svg>
+        <button pButton type="button" severity="secondary" class="header-btn" title="Merge ADIF" [disabled]="adifImportLoading()" (click)="adifFileInput.click()">
+          <svg data-p-icon="upload" aria-hidden="true" [class.rotating-icon]="adifImportLoading()"></svg>
           <span>ADIF</span>
         </button>
         <input #adifFileInput type="file" accept=".adi,.adif" style="display:none" (change)="onMergeAdifFileSelected($event)" />
@@ -126,8 +126,8 @@
         <label for="date">Download since UTC *</label>
       </p-floatlabel>
       <div style="display:flex; justify-content:flex-end; margin-top:0.5rem;">
-        <button pButton type="button" [loading]="lotwLoading()" (click)="onLotwDownload()">
-          <svg data-p-icon="file-import" aria-hidden="true"></svg>
+        <button pButton type="button" [disabled]="lotwLoading()" (click)="onLotwDownload()">
+          <svg data-p-icon="file-import" aria-hidden="true" [class.rotating-icon]="lotwLoading()"></svg>
           <span>Download</span>
         </button>
       </div>

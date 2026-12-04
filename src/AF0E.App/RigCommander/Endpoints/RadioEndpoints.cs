@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Net.Mime;
+using Microsoft.AspNetCore.Http.HttpResults;
 using RigCommander.Abstractions;
 using RigCommander.Contracts;
 
@@ -10,6 +11,10 @@ public static class RadioEndpoints
 {
     public static void RegisterRadioEndpoints(this WebApplication app, IRadio radio, RigCommanderSettings settings, ILogger logger)
     {
+        app.MapGet("/radio/apf", () => GetAudioPeakFilter(radio, logger));
+        app.MapPost("/radio/apf", (ApfRequest request) => SetAudioPeakFilter(request, radio, logger));
+        app.MapPost("/radio/zin", () => AutoZeroBeat(radio, logger));
+
         app.MapPost("/radio/status", (SetStatusRequest req) =>
             {
                 var statusDelayMs = Math.Max(0, settings.StatusDelayMs);
@@ -102,6 +107,11 @@ public static class RadioEndpoints
                             noiseReduction = status.NoiseReductionOn
                         }
                     });
+                }
+                catch (ArgumentException ex)
+                {
+                    logger.LogWarning(ex, "[/radio/frequency POST] Invalid frequency");
+                    return Results.BadRequest(new { ok = false, error = ex.Message });
                 }
                 catch (Exception ex)
                 {
@@ -274,4 +284,79 @@ public static class RadioEndpoints
         app.MapGet("/config", () => Results.Ok(settings))
             .Produces(StatusCodes.Status200OK);
     }
+
+    private static Results<Ok<ApfResponse>, BadRequest<CwErrorResponse>, JsonHttpResult<CwErrorResponse>>
+        GetAudioPeakFilter(IRadio radio, ILogger logger)
+    {
+        try
+        {
+            var cw = RequireCwAssist(radio);
+            var enabled = radio.WithConnection(cw.GetAudioPeakFilter);
+            return TypedResults.Ok(new ApfResponse(true, enabled));
+        }
+        catch (InvalidOperationException ex)
+        {
+            logger.LogWarning(ex, "[/radio/apf GET] APF unavailable");
+            return TypedResults.BadRequest(new CwErrorResponse(false, ex.Message));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[/radio/apf GET] Radio unavailable");
+            return TypedResults.Json(new CwErrorResponse(false, "Failed to read audio peak filter."),
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static Results<Ok<ApfResponse>, BadRequest<CwErrorResponse>, JsonHttpResult<CwErrorResponse>> SetAudioPeakFilter(ApfRequest request, IRadio radio, ILogger logger)
+    {
+        try
+        {
+            var cw = RequireCwAssist(radio);
+            var enabled = radio.WithConnection(() =>
+            {
+                cw.SetAudioPeakFilter(request.Enabled);
+                return cw.GetAudioPeakFilter();
+            });
+            return TypedResults.Ok(new ApfResponse(true, enabled));
+        }
+        catch (InvalidOperationException ex)
+        {
+            logger.LogWarning(ex, "[/radio/apf POST] APF unavailable");
+            return TypedResults.BadRequest(new CwErrorResponse(false, ex.Message));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[/radio/apf POST] Radio unavailable");
+            return TypedResults.Json(new CwErrorResponse(false, "Failed to set audio peak filter."),
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static Results<Accepted<ZinResponse>, BadRequest<CwErrorResponse>, JsonHttpResult<CwErrorResponse>> AutoZeroBeat(IRadio radio, ILogger logger)
+    {
+        try
+        {
+            var cw = RequireCwAssist(radio);
+            radio.WithConnection(() =>
+            {
+                cw.AutoZeroBeat();
+                return 0;
+            });
+            return TypedResults.Accepted((string?)null, new ZinResponse(true, true));
+        }
+        catch (InvalidOperationException ex)
+        {
+            logger.LogWarning(ex, "[/radio/zin] ZIN unavailable");
+            return TypedResults.BadRequest(new CwErrorResponse(false, ex.Message));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[/radio/zin] Radio unavailable");
+            return TypedResults.Json(new CwErrorResponse(false, "Failed to trigger automatic zero-beat."),
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static ICwAssistRadio RequireCwAssist(IRadio radio) => radio as ICwAssistRadio
+        ?? throw new InvalidOperationException("The selected radio does not support APF and ZIN controls.");
 }

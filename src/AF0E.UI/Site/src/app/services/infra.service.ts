@@ -30,6 +30,14 @@ export class InfraService {
     return this._http.post(`${this._infraUrl}/radio/nb`, {enabled: enabled});
   }
 
+  public setAudioPeakFilter(enabled: boolean): Observable<any> {
+    return this._http.post(`${this._infraUrl}/radio/apf`, {enabled: enabled});
+  }
+
+  public setZeroBeat(): Observable<any> {
+    return this._http.post(`${this._infraUrl}/radio/zin`, {});
+  }
+
   //speed = 0 resets to pot speed
   public sendCw(text: string, rigControl: boolean, wpm: number|null, repeat: number|null, repeatDelaySeconds: number|null): Observable<any> {
     return this._http.post(`${this._infraUrl}/winkeyer/send`, {text, rigControl, wpm, repeat, repeatDelaySeconds});

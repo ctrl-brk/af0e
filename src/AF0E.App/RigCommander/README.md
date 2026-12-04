@@ -6,6 +6,7 @@ Currently supported devices:
 
 - **Icom IC-9100** via CI‑V over USB
 - **Yaesu FT-8x7** via CI‑V over USB
+- **Yaesu FTX-1 series** via ASCII CAT over USB
 - **K1EL WinKeyer 3 (WK3)** for CW keying
 
 The server exposes an HTTP interface that allows automation, remote control, and integration with logging or contest software.
@@ -42,6 +43,84 @@ Port: COM5
 Baud: 1200
 Device: WinKeyer 3
 ```
+
+## Yaesu FTX-1
+
+The `FTX-1` entry is included in `RigCommander:Profiles`. Set
+`RigCommander:ActiveProfile` to `FTX-1` to select it. Its configuration uses the
+verified **Enhanced COM Port (CAT-1)** settings below; adjust them for your radio:
+
+```json
+{
+  "Name": "FTX-1",
+  "Kind": "Yaesu",
+  "Yaesu": {
+    "PortName": "COM7",
+    "BaudRate": 38400,
+    "StopBits": 1,
+    "DtrEnable": false,
+    "RtsEnable": false,
+    "ReplyDelayMs": 40,
+    "ReadTimeoutMs": 1000
+  }
+}
+```
+
+The radio requires **MAIN firmware 1.08 or later**. Match `BaudRate` and `StopBits`
+to the radio's CAT settings; `StopBits` accepts 1 or 2 and defaults to 2.
+CAT-2 has one fixed stop bit and defaults to 4800 baud. Avoid enabling RTS/DTR
+PTT or CW keying on a port used for CAT control.
+
+The driver controls MAIN-side frequency (30 kHz through 470 MHz), mode, noise
+reduction and noise blanker, and reads the radio's split flag. SUB-side control
+is not exposed.
+
+For **CW / CW-U and CWR / CW-L**, `Filter` selects software bandwidth presets:
+
+| Filter | Width |
+|--------|-------|
+| 1 | 1200 Hz |
+| 2 | 500 Hz |
+| 3 | 250 Hz |
+
+For example, `POST /radio/status` with `{"Mode":"CW","Filter":3}` selects 250 Hz.
+Omitting `Filter` when setting CW mode selects preset 1. The driver disables
+NAR before setting WIDTH and verifies the mode and bandwidth readback.
+Status returns the matching preset for the actual WIDTH setting (including the
+500 Hz CW default), or `null` for another width or when NAR is enabled manually.
+Other modes ignore `Filter`, leave their bandwidth unchanged, and return `null`.
+
+Enabling DNR or NB preserves an already enabled level; when off, it
+enables level 1. Disabling sets level 0. Automatic CAT information is disabled
+on connection because the application polls status.
+
+Profiles named `FTX-1` select the new driver (case-insensitive). Other Yaesu
+profile names retain the existing FT-897 driver and its fixed two stop bits.
+
+Command reference: [Yaesu FTX-1 Series CAT Operation Reference Manual](https://www.yaesu.com/Files/4CB893D7-1018-01AF-FA97E9E9AD48B50C/FTX-1_CAT_OM_ENG_2508-C.pdf).
+
+### APF and automatic zero-beat (ZIN)
+
+These controls are available for the FTX-1 MAIN receiver in CW/CWR mode:
+
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| GET | `/radio/apf` | Read APF on/off |
+| POST | `/radio/apf` | Set APF with `{"Enabled":true}` or `false` |
+| POST | `/radio/zin` | Trigger automatic CW zero-beat; no request body |
+
+APF responses contain `{"ok":true,"audioPeakFilter":true}` (or `false`).
+Toggling APF preserves the radio's APF width and center offset; neither is
+changed by RigCommander. These values can be adjusted on the radio.
+
+ZIN requires the radio to be receiving and can change its MAIN frequency.
+It returns HTTP 202 with `{"ok":true,"triggered":true}`. This confirms command
+submission, **not** successful zero-beating: the radio needs a suitable CW
+signal, and its CAT interface exposes no completion or lock indication for ZIN.
+Read `/radio/frequency` afterward to observe the frequency.
+
+Unsupported radios, non-CW modes, or ZIN while transmitting return HTTP 400;
+CAT communication failures return HTTP 503. Other radio drivers are unchanged.
 
 ---
 

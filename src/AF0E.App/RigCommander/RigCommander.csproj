@@ -23,6 +23,9 @@
     <ProjectReference Include="..\..\AF0E.Common\AF0E.Common.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="RigCommander.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Remove="dist\**" />
   </ItemGroup>
   <ItemGroup>
