@@ -56,8 +56,8 @@
           <span>LOTW</span>
         </button>
       }
-      <button pButton type="button" severity="secondary" class="header-btn" [loading]="exportingAdif()" [disabled]="totalRecords() === 0 || exportingAdif()" (click)="onExportAdif()" title="Download ADIF for listed QSOs">
-        <svg data-p-icon="download" aria-hidden="true"></svg>
+      <button pButton type="button" severity="secondary" class="header-btn" [disabled]="totalRecords() === 0 || exportingAdif()" (click)="onExportAdif()" title="Download ADIF for listed QSOs" [attr.aria-busy]="exportingAdif()">
+        <svg data-p-icon="download" aria-hidden="true" [class.rotating-icon]="exportingAdif()"></svg>
         <span>ADIF</span>
       </button>
     </div>

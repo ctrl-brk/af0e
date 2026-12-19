@@ -25,10 +25,16 @@ export class LogbookComponent implements OnInit {
   private _route = inject(ActivatedRoute);
   private _logContent = viewChild(LogContentComponent);
   protected _authSvc = inject(AppAuthService);
+  // Null = role not resolved yet; used to avoid rendering one layout and then remounting another.
+  protected isAdmin = signal<boolean | null>(null);
   protected showDxCluster = signal(true);
 
   ngOnInit() {
     this._titleSvc.setTitle('AFØE - Logbook');
+
+    const adminSub = this._authSvc.hasRoleAsync('Admin').subscribe(
+      isAdmin => this.isAdmin.set(isAdmin)
+    );
 
     const sub = this._route.queryParamMap.subscribe(params => {
       const val = params.get('dxcluster');
@@ -37,6 +43,7 @@ export class LogbookComponent implements OnInit {
 
     this._destroyRef.onDestroy(() => {
       this._titleSvc.setTitle(defaultTitle);
+      adminSub.unsubscribe();
       sub.unsubscribe();
     });
   }

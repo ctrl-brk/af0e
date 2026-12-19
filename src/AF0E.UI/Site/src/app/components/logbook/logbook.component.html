@@ -1,4 +1,6 @@
-@if (_authSvc.isAdmin && showDxCluster()) {
+@if (isAdmin() === null) {
+  <!-- Wait for role resolution to avoid mounting <app-log-content> twice on refresh. -->
+} @else if (isAdmin() && showDxCluster()) {
   <!--suppress JSUnusedGlobalSymbols -->
   <p-splitter [style]="{ height: 'calc(100vh - 4rem)' }" [panelSizes]="[70, 30]" layout="vertical">
     <ng-template #panel>

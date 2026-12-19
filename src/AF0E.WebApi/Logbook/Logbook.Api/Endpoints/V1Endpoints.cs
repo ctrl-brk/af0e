@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net;
 using AF0E.Common.Qrz;
 using AF0E.DB;
@@ -406,10 +407,10 @@ public static class V1Endpoints
             if (string.IsNullOrWhiteSpace(latitude) || string.IsNullOrWhiteSpace(longitude))
                 return TypedResults.BadRequest("Both latitude and longitude parameters are required");
 
-            if (!double.TryParse(latitude, out var lat))
+            if (!double.TryParse(latitude, CultureInfo.InvariantCulture, out var lat))
                 return TypedResults.BadRequest($"Invalid latitude value: {latitude}");
 
-            if (!double.TryParse(longitude, out var lon))
+            if (!double.TryParse(longitude, CultureInfo.InvariantCulture, out var lon))
                 return TypedResults.BadRequest($"Invalid longitude value: {longitude}");
 
             var square = UtilsHandlers.CoordinatesToGridSquare(lat, lon);

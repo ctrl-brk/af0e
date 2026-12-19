@@ -47,14 +47,17 @@ public static partial class LogbookHandlers
         skip ??= 0;
         if (take is null or > MAX_PAGE_SIZE) take = DEFAULT_PAGE_SIZE;
 
+        var isAdmin = await AuthHelper.HasPolicyAsync(Policies.AdminOnly, authSvc, httpContext);
         var logQuery = ApplyLogFilters(dbContext.Log, call, begin, end);
+        if (!isAdmin)
+            logQuery = logQuery.Where(x => x.ColQsoComplete != "N");
+
         var cnt = await logQuery.CountAsync();
 
         IQueryable<HrdLog> pagedQuery = logQuery.Include(c => c.PotaContacts);
         pagedQuery = orderBy == 1 ? pagedQuery.OrderBy(x => x.ColTimeOn) : pagedQuery.OrderByDescending(x => x.ColTimeOn);
         pagedQuery = pagedQuery.Skip(skip.Value).Take(take.Value);
 
-        var isAdmin = await AuthHelper.HasPolicyAsync(Policies.AdminOnly, authSvc, httpContext);
         var qsoList = await pagedQuery.Select(x => new QsoSummary(x, isAdmin)).ToListAsync();
 
         return new LogSearchResponse { TotalCount = cnt, Contacts = qsoList };
@@ -63,7 +66,7 @@ public static partial class LogbookHandlers
     public static Task<List<AdifDetails>> GetAdif(string? call, string? begin, string? end, HrdDbContext dbContext)
     {
         var query = ApplyLogFilters(dbContext.Log, call, begin, end)
-            .Where(x => x.ColTimeOn != null && x.ColBand != null && x.ColMode != null);
+            .Where(x => x.ColQsoComplete == "Y" && x.ColTimeOn != null && x.ColBand != null && x.ColMode != null);
 
         return query
             .OrderByDescending(x => x.ColTimeOn)
@@ -181,7 +184,7 @@ public static partial class LogbookHandlers
             .Select(x => x.HamEventId)
             .ToListAsync(ct);
 
-        await SyncHamEventContacts(log, (qso.HamEventIds ?? []).Concat(matchingEventIds), dbContext, ct);
+        await SyncHamEventContacts(log, qso.HamEventIds.Concat(matchingEventIds), dbContext, ct);
 
         dbContext.Log.Add(log);
         await dbContext.SaveChangesAsync(ct);

@@ -38,7 +38,7 @@ import {AngleDoubleLeft} from '@primeicons/angular/angle-double-left';
 import {Check} from '@primeicons/angular/check';
 import {Plus} from '@primeicons/angular/plus';
 import {Times} from '@primeicons/angular/times';
-import { Bullseye } from '@primeicons/angular/bullseye';
+import {Bullseye} from '@primeicons/angular/bullseye';
 import {callSignValidator} from '../../shared/validators';
 import {BAND_OPTIONS, MODE_OPTIONS, QSL_OPTIONS, QSL_VIA_OPTIONS} from '../../shared/qso-options';
 import {QrzDetailsModel} from '../../models/qrz-details.model';
@@ -114,6 +114,7 @@ export class QsoEditComponent implements OnInit {
   private _rstRcvdInput = viewChild<ElementRef>('rstRcvdInput');
   private _rigReady = signal(false);
   private _keyerReady = signal(false);
+  private _suspendRigSync = false;
   private _lastCallsign = '';
   private _prevParams: QsoEditParams = {};
 
@@ -211,17 +212,23 @@ export class QsoEditComponent implements OnInit {
 
     effect(() => {
       const ctrl = this.qsoForm.get('radioFilter')!;
+      // Keep signal reads to retrigger this effect when either field changes.
+      freqSignal();
+      modeSignal();
+      const freq = this.qsoForm.get('freq')?.value;
+      const mode = this.qsoForm.get('mode')?.value;
 
-      if (freqSignal() && modeSignal()) {
-        ctrl.setValue('1', { emitEvent: false });
-        ctrl.enable();
+      if (freq && mode) {
+        if (!ctrl.value)
+          ctrl.setValue('1', { emitEvent: false });
+        ctrl.enable({ emitEvent: false });
       }
       else
-        ctrl.disable();
+        ctrl.disable({ emitEvent: false });
     }, inj);
 
     effect(() => {
-      if (!this._rigReady()) return;
+      if (this._suspendRigSync || !this._rigReady()) return;
 
       let freq = this.qsoForm.get('freq')?.value;
       let mode = this.qsoForm.get('mode')?.value;
@@ -536,23 +543,36 @@ export class QsoEditComponent implements OnInit {
     const myCounty = this.qsoForm.get('myCounty')?.value;
     const myState = this.qsoForm.get('myState')?.value;
 
-    // Reset form to default values for new QSO
-    // First reset without values to clear the form state
-    this.qsoForm.reset();
-    // Then patch with default values to ensure dropdowns work properly
-    this.qsoForm.patchValue(this.getDefaultFormValues());
+    this._suspendRigSync = true;
+    try {
+      if (keepFreq) {
+        // Avoid full reset in keepFreq mode so radio settings (including filter) stay untouched.
+        // This prevents rig status sync from being retriggered while saving during TX.
+        const defaults = this.getDefaultFormValues();
+        this.qsoForm.patchValue({
+          ...defaults,
+          freq,
+          band,
+          mode,
+          radioFilter: this.qsoForm.get('radioFilter')?.value,
+        });
 
-    if (keepFreq) {
-      this.qsoForm.get('freq')?.setValue(freq);
-      this.qsoForm.get('band')?.setValue(band);
-      this.qsoForm.get('mode')?.setValue(mode);
-      const rst = mode === 'CW' ? '599' : '59';
-      this.qsoForm.get('rstSent')?.setValue(rst);
-      this.qsoForm.get('rstRcvd')?.setValue(rst);
-      this.qsoForm.get('myGrid')?.setValue(myGrid);
-      this.qsoForm.get('myCity')?.setValue(myCity);
-      this.qsoForm.get('myCounty')?.setValue(myCounty);
-      this.qsoForm.get('myState')?.setValue(myState);
+        const rst = mode === 'CW' ? '599' : '59';
+        this.qsoForm.get('rstSent')?.setValue(rst);
+        this.qsoForm.get('rstRcvd')?.setValue(rst);
+        this.qsoForm.get('myGrid')?.setValue(myGrid);
+        this.qsoForm.get('myCity')?.setValue(myCity);
+        this.qsoForm.get('myCounty')?.setValue(myCounty);
+        this.qsoForm.get('myState')?.setValue(myState);
+      } else {
+        // Reset form to default values for new QSO
+        // First reset without values to clear the form state
+        this.qsoForm.reset();
+        // Then patch with default values to ensure dropdowns work properly
+        this.qsoForm.patchValue(this.getDefaultFormValues());
+      }
+    } finally {
+      this._suspendRigSync = false;
     }
 
     this.callHistory.set([]);
@@ -616,17 +636,27 @@ export class QsoEditComponent implements OnInit {
   protected getRadioStatus(healthOnly = false) {
     if (!healthOnly && !this._rigReady()) return;
 
+    // Hydrating form fields from rig state can trigger value/effect cascades.
+    // Suspend outbound rig sync here to avoid echoing /radio/status back to infra.
+    this._suspendRigSync = true;
     this._infraSvc.getRigStatus().subscribe({
       next: r => {
-        this._rigReady.set(r.ok);
-        if (healthOnly && !this.params().potaActivation)
-          return;
+        try {
+          this._rigReady.set(r.ok);
+          if (healthOnly && !this.params().potaActivation)
+            return;
 
-        this.qsoForm.get('freq')?.setValue(r.frequencyHz, { emitEvent: false });
-        this.qsoForm.get('band')?.setValue(Utils.getBandFromFrequency(r.frequencyHz), {emitEvent: false});
-        this.qsoForm.get('mode')?.setValue(r.mode);
+          this.qsoForm.get('freq')?.setValue(r.frequencyHz, { emitEvent: false });
+          this.qsoForm.get('band')?.setValue(Utils.getBandFromFrequency(r.frequencyHz), {emitEvent: false});
+          // Keep mode events enabled so dependent UI logic (e.g. RST defaults) still runs.
+          this.qsoForm.get('mode')?.setValue(r.mode);
+        } finally {
+          // Re-enable normal rig sync after hydration completes.
+          this._suspendRigSync = false;
+        }
       },
       error: e => {
+        this._suspendRigSync = false;
         this._rigReady.set(false);
         if (!healthOnly)
           Utils.showErrorMessage(e, this._ntfSvc, this._log)

@@ -1,9 +1,18 @@
 ﻿using System.IO.Ports;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace RigCommander.Radios.Icom;
 
-public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddress, byte controllerAddress) : IDisposable
+public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddress, byte controllerAddress,
+    ILogger<CivIcomSerial>? logger = null) : IDisposable
 {
+    private readonly ILogger<CivIcomSerial> _logger = logger ?? NullLogger<CivIcomSerial>.Instance;
+    private static readonly Action<ILogger, string, string, Exception?> LogCommand =
+        LoggerMessage.Define<string, string>(LogLevel.Debug, new EventId(1, "CatCommand"),
+            "[Icom] CI-V TX on {PortName}: {Command}");
+    private static readonly Action<ILogger, string, string, Exception?> LogIntent =
+        LoggerMessage.Define<string, string>(LogLevel.Debug, new EventId(2, "RadioIntent"),
+            "[Icom] Intent on {PortName}: {Intent}");
     private readonly SerialPort _port = new(portName, baudRate, Parity.None, 8, StopBits.One)
     {
         Handshake = Handshake.None,
@@ -41,6 +50,7 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
 
     public long GetFrequency()
     {
+        LogIntent(_logger, _port.PortName, "Read frequency", null);
         var payload = QueryFrameExpecting(
             requestPayload: [0x03],
             predicate: p => p.Length >= 6 && p[0] == 0x03);
@@ -50,6 +60,7 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
 
     public void SetFrequency(long frequencyHz)
     {
+        LogIntent(_logger, _port.PortName, $"Set frequency to {frequencyHz} Hz", null);
         var freqBcd = EncodeFrequencyBcd5(frequencyHz);
 
         Span<byte> payload = stackalloc byte[1 + 5];
@@ -61,6 +72,7 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
 
     public (IcomMode mode, byte filter) GetMode()
     {
+        LogIntent(_logger, _port.PortName, "Read mode and filter slot", null);
         var modePayload = QueryFrameExpecting(
             requestPayload: [0x04],
             predicate: p => p.Length >= 3 && p[0] == 0x04);
@@ -68,11 +80,15 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
         return ((IcomMode)modePayload.Span[1], modePayload.Span[2]);
     }
 
-    public void SetMode(IcomMode mode, byte filter = 0x01) =>
+    public void SetMode(IcomMode mode, byte filter = 0x01)
+    {
+        LogIntent(_logger, _port.PortName, $"Set mode to {mode} and filter slot to {filter}", null);
         SendFrame([0x06, (byte)mode, filter]);
+    }
 
     public bool GetDataMode()
     {
+        LogIntent(_logger, _port.PortName, "Read data mode state", null);
         var payload = QueryFrameExpecting(
             requestPayload: [0x1A, 0x06],
             predicate: p => p.Length >= 4 && p[0] == 0x1A && p[1] == 0x06);
@@ -80,11 +96,15 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
         return payload.Span[2] != 0x00;
     }
 
-    public void SetDataMode(bool enabled) =>
+    public void SetDataMode(bool enabled)
+    {
+        LogIntent(_logger, _port.PortName, $"Set data mode enabled={enabled}", null);
         SendFrame([0x1A, 0x06, (byte)(enabled ? 0x01 : 0x00), 0x01]);
+    }
 
     public bool GetNoiseReduction()
     {
+        LogIntent(_logger, _port.PortName, "Read noise reduction state", null);
         var payload = QueryFrameExpecting(
             requestPayload: [0x16, 0x40],
             predicate: p => p.Length >= 3 &&
@@ -97,6 +117,7 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
 
     public void SetNoiseReduction9100(bool enabled)
     {
+        LogIntent(_logger, _port.PortName, $"Set noise reduction enabled={enabled}", null);
         // 16 40 00 = NR OFF
         // 16 40 01 = NR ON
         SendFrame([0x16, 0x40, (byte)(enabled ? 0x01 : 0x00)]);
@@ -109,6 +130,7 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
 
     public bool GetNoiseBlanker()
     {
+        LogIntent(_logger, _port.PortName, "Read noise blanker state", null);
         var payload = QueryFrameExpecting(
             requestPayload: [0x16, 0x22],
             predicate: p => p.Length >= 3 &&
@@ -121,6 +143,7 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
 
     public void SetNoiseBlanker(bool enabled)
     {
+        LogIntent(_logger, _port.PortName, $"Set noise blanker enabled={enabled}", null);
         // 16 22 00 = NB OFF
         // 16 22 01 = NB ON
         SendFrame([0x16, 0x22, (byte)(enabled ? 0x01 : 0x00)]);
@@ -128,12 +151,14 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
 
     public IcomRadioStatus GetStatus()
     {
+        LogIntent(_logger, _port.PortName, "Read frequency, mode, filter, data mode, noise reduction, noise blanker and split status", null);
         (IcomMode mode, var filter) = GetMode();
         return new IcomRadioStatus(GetFrequency(), mode, filter, GetDataMode(), GetNoiseReduction(), GetNoiseBlanker(), GetSplit());
     }
 
     public bool GetAttenuator()
     {
+        LogIntent(_logger, _port.PortName, "Read attenuator state", null);
         var payload = QueryFrameExpecting(
             requestPayload: [0x11],
             predicate: p => p.Length >= 1 && p[0] == 0x11);
@@ -149,11 +174,15 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
         };
     }
 
-    public void SetAttenuator(bool enabled) =>
+    public void SetAttenuator(bool enabled)
+    {
+        LogIntent(_logger, _port.PortName, $"Set attenuator enabled={enabled}", null);
         SendFrame([0x11, (byte)(enabled ? 0x20 : 0x00)]);
+    }
 
     private bool GetSplit()
     {
+        LogIntent(_logger, _port.PortName, "Read split/duplex state", null);
         var payload = QueryFrameExpecting(
             requestPayload: [0x0F],
             predicate: p => p.Length >= 2 && p[0] == 0x0F
@@ -179,6 +208,9 @@ public sealed class CivIcomSerial(string portName, int baudRate, byte radioAddre
 
         payload.CopyTo(frame[4..]);
         frame[^1] = 0xFD;
+
+        if (_logger.IsEnabled(LogLevel.Debug))
+            LogCommand(_logger, _port.PortName, Convert.ToHexString(frame), null);
 
         _port.Write(frame.ToArray(), 0, frame.Length);
     }
