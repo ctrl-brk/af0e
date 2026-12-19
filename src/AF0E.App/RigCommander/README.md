@@ -44,7 +44,34 @@ Baud: 1200
 Device: WinKeyer 3
 ```
 
+## Radio command logging
+
+Debug intent entries describe each requested operation before its raw commands,
+including target frequency, mode/filter, feature state, and status reads.
+They describe attempts, not confirmed success. FTX-1 entries also explain CW
+readback checks and APF settings preservation; FT-897 entries explicitly identify
+unsupported NR/NB requests that send no command.
+
+FTX-1 also logs each complete incoming CAT reply, including `?;`, with the
+query being awaited (not necessarily the command that caused a rejection).
+When Debug is enabled, it reads `RI0;` immediately before mode changes and logs
+`RX`, `TX`, or `TX INHIBIT`. This diagnostic read does not block changes during
+TX; state may change after the snapshot. Errors reading the diagnostic state
+are surfaced through the existing endpoint error handling. With Debug disabled,
+no extra state query is sent.
+
+All radio drivers log outgoing commands at Debug level before writing to the
+serial port. FTX-1 commands are logged as ASCII; FT-897 commands and complete
+Icom CI-V frames (including addresses) are logged as hexadecimal bytes.
+Command logging follows the application log level: set
+`Serilog:MinimumLevel:Default` to `Debug`. No separate radio setting is required.
+
 ## Yaesu FTX-1
+
+Every outgoing FTX-1 CAT command is logged at Debug level, including the serial
+port and exact command (for example, `[FTX-1] CAT TX on COM7: MD03;`).
+The TX entry records a send attempt before the serial write; write failures
+continue to be reported by the existing error handling.
 
 The `FTX-1` entry is included in `RigCommander:Profiles`. Set
 `RigCommander:ActiveProfile` to `FTX-1` to select it. Its configuration uses the

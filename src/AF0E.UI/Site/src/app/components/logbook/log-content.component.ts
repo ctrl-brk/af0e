@@ -70,6 +70,8 @@ export class LogContentComponent implements OnInit {
   private _log = inject(LogService);
 
   private _call: string | null = null;
+  // Dedupes repeated PrimeNG init lazy events that carry the same query state.
+  private _lastLoadSignature: string | null = null;
   private gridState = {skip: 0, take: 50, sortDirection: SortDirection.Descending, sortBy: 'date'};
 
   protected cmItems = signal<MenuItem[]>([]);
@@ -141,7 +143,20 @@ export class LogContentComponent implements OnInit {
   }
 
   onLazyLoad(event: TableLazyLoadEvent) {
-    this.loadLog(this._call, event.first!, event.rows!, this.qsoDateRange(), event.sortOrder === 1 ? SortDirection.Ascending : SortDirection.Descending);
+    // PrimeNG may emit several lazy events during initialization; ignore bursts while one load is active.
+    if (this.loading()) {
+      return;
+    }
+
+    const skip = event.first ?? 0;
+    const take = event.rows && event.rows > 0 ? event.rows : 50;
+    const hasSortField = typeof event.sortField === 'string' && event.sortField.length > 0;
+    const sortBy = hasSortField ? event.sortField as string : this.gridState.sortBy;
+    const order = hasSortField
+      ? (event.sortOrder === 1 ? SortDirection.Ascending : SortDirection.Descending)
+      : this.gridState.sortDirection;
+
+    this.loadLog(this._call, skip, take, this.qsoDateRange(), order, sortBy);
   }
 
   onDateRangeFocus(focus: boolean) {
@@ -154,21 +169,38 @@ export class LogContentComponent implements OnInit {
       return;
     }
 
-    this.loadLog(this._call, 0, 50, this.qsoDateRange());
+    this.loadLog(this._call, 0, 50, this.qsoDateRange(), SortDirection.Descending, 'date', true);
   }
 
   private reloadLog() {
-    this.loadLog(this._call, this.gridState.skip, this.gridState.take, this.qsoDateRange(), this.gridState.sortDirection, this.gridState.sortBy);
+    this.loadLog(this._call, this.gridState.skip, this.gridState.take, this.qsoDateRange(), this.gridState.sortDirection, this.gridState.sortBy, true);
   }
 
-  private loadLog(call: string | null, skip: number, take: number = 0, dateRange?: Date[], order: SortDirection = SortDirection.Descending, sortBy = 'date') {
-    this.loading.set(true);
-    this.gridState = {skip, take, sortDirection: order, sortBy};
-
+  private loadLog(call: string | null, skip: number, take: number = 0, dateRange?: Date[], order: SortDirection = SortDirection.Descending, sortBy = 'date', forceReload = false) {
     let minDate = !dateRange || !dateRange[0] || !dateRange[1] ? this.qsoMinDate() : dateRange[0];
     let maxDate = !dateRange || !dateRange[0] || !dateRange[1] ? this.qsoMaxDate() : dateRange[1];
+    const normalizedTake = take > 0 ? take : 50;
+    const normalizedSortBy = sortBy || 'date';
+    const signature = [
+      call ?? '',
+      skip,
+      normalizedTake,
+      order,
+      normalizedSortBy,
+      Utils.dateToSql(minDate!),
+      Utils.dateToSql(maxDate!),
+    ].join('|');
 
-    this._lbSvc.getQsoSummaries(call, skip, take, order, sortBy, [minDate!, maxDate!]).subscribe({
+    // Skip duplicate requests unless the caller explicitly requires a refresh.
+    if (!forceReload && signature === this._lastLoadSignature) {
+      return;
+    }
+
+    this._lastLoadSignature = signature;
+    this.loading.set(true);
+    this.gridState = {skip, take: normalizedTake, sortDirection: order, sortBy: normalizedSortBy};
+
+    this._lbSvc.getQsoSummaries(call, skip, normalizedTake, order, normalizedSortBy, [minDate!, maxDate!]).subscribe({
       next: r => {
         this.totalRecords.set(r.totalCount);
         this.logEntries.set(r.contacts);
@@ -176,6 +208,7 @@ export class LogContentComponent implements OnInit {
         // No ChangeDetectorRef needed! Signals automatically notify Angular
       },
       error: e => {
+        this._lastLoadSignature = null;
         this.loading.set(false);
         Utils.showErrorMessage(e, this._ntfSvc, this._log);
       }

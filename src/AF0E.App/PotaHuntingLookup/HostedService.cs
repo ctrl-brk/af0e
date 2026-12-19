@@ -291,7 +291,8 @@ internal sealed class HostedService(ILogger<HostedService> logger, IHostApplicat
             ColBand = qso.Band.ToLowerInvariant(),
             ColMode = qso.LoggedMode,
             ColFreq = Helpers.BandToFreqHz(qso.Band, qso.Mode),
-            ColComment = "Added from pota feed",
+            ColQsoComplete = "N",
+            ColComment = "From pota feed",
             ColRstRcvd = rst,
             ColRstSent = rst,
         };

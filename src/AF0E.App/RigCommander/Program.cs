@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Options;
 using RigCommander;
@@ -66,10 +65,8 @@ try
 
     var app = builder.Build();
 
-    // Cap request-log level at Information so that 4xx/5xx responses don't fire a second
-    // Warning/Error log event — those are already explicitly logged in the endpoint catch blocks,
-    // and a duplicate error-level entry would trigger a second UI balloon notification.
-    app.UseSerilogRequestLogging(opts => opts.GetLevel = (_, _, _) => LogEventLevel.Information);
+    // Request summaries are Debug; endpoint handlers log failures separately to avoid duplicate UI notifications.
+    app.UseSerilogRequestLogging(opts => opts.GetLevel = (_, _, _) => LogEventLevel.Debug);
 
     app.UseExceptionHandler(errorApp =>
     {
@@ -122,7 +119,7 @@ try
     }
 
 #pragma warning disable CA2000
-    var radio = RadioFactory.Create(activeProfile);
+    var radio = RadioFactory.Create(activeProfile, loggerFactory);
 #pragma warning restore CA2000
     app.Lifetime.ApplicationStopping.Register(radio.Dispose);
     logger.LogInformation("Using profile '{Profile}' ({Kind})", activeProfile.Name, activeProfile.Kind);

@@ -1,21 +1,22 @@
 ﻿import {inject, Injectable, NgZone} from '@angular/core';
-import {firstValueFrom, map, Observable, Subject} from 'rxjs';
+import {map, Observable, Subject} from 'rxjs';
 import * as signalR from '@microsoft/signalr';
-import {AuthService} from '@auth0/auth0-angular';
 import {Configuration} from '../shared/configuration.service';
 import {LogService} from '../shared/log.service';
-import {environment} from '../../environments/environment';
 import {HttpService} from '../shared/http.service';
 import {DxClusterSpotModel} from '../models/dx-cluster-spot.model';
 import {DxClusterStatusModel} from '../models/dx-cluster-status.model';
+import {LogbookHubConnectionService} from './logbook-hub-connection.service';
 
 @Injectable({providedIn: 'root'})
 export class DxClusterService {
-  private _auth = inject(AuthService);
   private _zone = inject(NgZone);
   private _log = inject(LogService);
   private _http = inject(HttpService);
+  private _hubConnectionSvc = inject(LogbookHubConnectionService);
   private _hub?: signalR.HubConnection;
+  // Ensures we attach hub handlers only once even if connect is requested repeatedly.
+  private _handlersRegistered = false;
   private _subscribed = false;
 
   readonly status$ = new Subject<DxClusterStatusModel>();
@@ -64,62 +65,39 @@ export class DxClusterService {
     if (this._hub?.state === signalR.HubConnectionState.Connected || this._hub?.state === signalR.HubConnectionState.Connecting)
       return;
 
-    if (!this._hub)
-      this._hub = this.buildConnection();
-
-    await this._hub.start();
+    this._hub = await this._hubConnectionSvc.getConnectedHub();
+    this.ensureHandlers();
   }
 
-  private buildConnection(): signalR.HubConnection {
-    const builder = new signalR.HubConnectionBuilder()
-      .withUrl(Configuration.dxClusterHubUrl(), {
-        accessTokenFactory: async () => {
-          const isAuthenticated = await firstValueFrom(this._auth.isAuthenticated$);
-          if (!isAuthenticated)
-            return '';
+  private ensureHandlers(): void {
+    if (!this._hub || this._handlersRegistered)
+      return;
 
-          try {
-            return (await firstValueFrom(this._auth.getAccessTokenSilently())) ?? '';
-          } catch (err) {
-            this._log.warn('DX cluster SignalR token acquisition failed; connecting without token', err);
-            return '';
-          }
-        }
-      })
-      .withAutomaticReconnect();
-
-    if (!environment.production)
-      builder.configureLogging(signalR.LogLevel.Information);
-
-    const hub = builder.build();
-
-    hub.onreconnecting(err => this._log.warn('DX cluster SignalR reconnecting', err));
-    hub.onreconnected(async id => {
+    this._hub.onreconnected(async id => {
       this._log.debug('DX cluster SignalR reconnected', id);
 
       if (!this._subscribed)
         return;
 
       try {
-        const status = this.normalizeStatus(await hub.invoke<DxClusterStatusModel>('SubscribeDxCluster'));
+        const status = this.normalizeStatus(await this._hub!.invoke<DxClusterStatusModel>('SubscribeDxCluster'));
         this._zone.run(() => this.status$.next(status));
       } catch (err) {
         this._log.error(err);
       }
     });
-    hub.onclose(err => this._log.error(err));
 
-    hub.on('dxcluster.status', (status: DxClusterStatusModel) => {
+    this._hub.on('dxcluster.status', (status: DxClusterStatusModel) => {
       const normalized = this.normalizeStatus(status);
       this._zone.run(() => this.status$.next(normalized));
     });
 
-    hub.on('dxcluster.spot', (spot: DxClusterSpotModel) => {
+    this._hub.on('dxcluster.spot', (spot: DxClusterSpotModel) => {
       const normalized = this.normalizeSpot(spot);
       this._zone.run(() => this.spot$.next(normalized));
     });
 
-    return hub;
+    this._handlersRegistered = true;
   }
 
   private normalizeStatus(status: DxClusterStatusModel): DxClusterStatusModel {

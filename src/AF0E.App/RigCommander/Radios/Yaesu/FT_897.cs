@@ -1,4 +1,5 @@
 ﻿using System.IO.Ports;
+using Microsoft.Extensions.Logging.Abstractions;
 using RigCommander.Abstractions;
 using RigCommander.Contracts;
 
@@ -13,13 +14,22 @@ public sealed class FT_897 : IRadio
     private readonly bool? _rtsEnable;
     private readonly int _replyDelayMs;
     private readonly int _readTimeoutMs;
+    private readonly ILogger<FT_897> _logger;
+    private static readonly Action<ILogger, string, string, Exception?> LogCommand =
+        LoggerMessage.Define<string, string>(LogLevel.Debug, new EventId(1, "CatCommand"),
+            "[FT-897] CAT TX on {PortName}: {Command}");
+    private static readonly Action<ILogger, string, string, Exception?> LogIntent =
+        LoggerMessage.Define<string, string>(LogLevel.Debug, new EventId(2, "RadioIntent"),
+            "[FT-897] Intent on {PortName}: {Intent}");
 
-    public FT_897(string portName, int baudRate, bool? dtrEnable = null, bool? rtsEnable = null, int replyDelayMs = 40, int readTimeoutMs = 2000)
+    public FT_897(string portName, int baudRate, bool? dtrEnable = null, bool? rtsEnable = null,
+        int replyDelayMs = 40, int readTimeoutMs = 2000, ILogger<FT_897>? logger = null)
     {
         _dtrEnable = dtrEnable;
         _rtsEnable = rtsEnable;
         _replyDelayMs = replyDelayMs;
         _readTimeoutMs = readTimeoutMs;
+        _logger = logger ?? NullLogger<FT_897>.Instance;
 
         _port = new SerialPort(portName, baudRate, Parity.None, 8, StopBits.Two)
         {
@@ -74,6 +84,7 @@ public sealed class FT_897 : IRadio
 
     public void SetFrequency(long frequencyHz)
     {
+        LogIntent(_logger, _port.PortName, $"Set frequency to {frequencyHz} Hz (10 Hz CAT resolution)", null);
         var v = frequencyHz / 10;
         var digits = v.ToString().PadLeft(8, '0');
         var p = PackBcd8(digits);
@@ -88,6 +99,7 @@ public sealed class FT_897 : IRadio
     /// <param name="filter">Not supported by FT-8x7</param>
     public void SetMode(string modeText, byte filter)
     {
+        LogIntent(_logger, _port.PortName, $"Set mode to {modeText}; filter {filter} is ignored by this radio", null);
         var (modeCode, _) = ParseMode(modeText);
         Send5_NoScope(modeCode, 0x00, 0x00, 0x00, 0x07);
     }
@@ -95,15 +107,22 @@ public sealed class FT_897 : IRadio
     /// <summary>
     /// Noop. Not supported by FT-8x7
     /// </summary>
-    public void SetNoiseReduction(bool enabled) {}
+    public void SetNoiseReduction(bool enabled)
+    {
+        LogIntent(_logger, _port.PortName, $"Noise reduction enabled={enabled} requested; unsupported, no CAT command sent", null);
+    }
 
     /// <summary>
     /// Noop. Not supported by FT-8x7
     /// </summary>
-    public void SetNoiseBlanker(bool enabled) {}
+    public void SetNoiseBlanker(bool enabled)
+    {
+        LogIntent(_logger, _port.PortName, $"Noise blanker enabled={enabled} requested; unsupported, no CAT command sent", null);
+    }
 
     public RadioStatus GetStatus()
     {
+        LogIntent(_logger, _port.PortName, "Read frequency and mode, then RX status to determine split", null);
         _port.DiscardInBuffer();
         Send5_NoScope(0x00, 0x00, 0x00, 0x00, 0x03);
         Thread.Sleep(_replyDelayMs);
@@ -183,7 +202,10 @@ public sealed class FT_897 : IRadio
     private void Send5_NoScope(byte b1, byte b2, byte b3, byte b4, byte opcode)
     {
         Span<byte> buf = [b1, b2, b3, b4, opcode];
-        _port.Write(buf.ToArray(), 0, 5);
+        if (_logger.IsEnabled(LogLevel.Debug))
+            LogCommand(_logger, _port.PortName, Convert.ToHexString(buf), null);
+
+        _port.Write([.. buf], 0, 5);
     }
 
     private byte[] ReadExact_NoScope(int count, int timeoutMs)

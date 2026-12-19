@@ -92,15 +92,25 @@ internal sealed class Ftx1CatProtocol(Action<string> send, Func<string, string> 
     public void AutoZeroBeat()
     {
         EnsureCwMode();
-        var state = ReadParameter("RI0", 7);
-        if (!state.All(char.IsAsciiDigit) || state[2] is not ('0' or '1' or '2'))
-            throw new InvalidDataException($"FTX-1 returned invalid radio state '{state}'.");
-        if (state[2] != '0')
+        if (GetTransmitState() != "RX")
             throw new InvalidOperationException("Automatic zero-beat requires the radio to be receiving.");
 
         send("ZI0;");
         // ZI has no answer; a subsequent read surfaces CAT errors, not tuning success.
         _ = GetFrequency();
+    }
+
+    public string GetTransmitState()
+    {
+        var state = ReadParameter("RI0", 7);
+        if (!state.All(char.IsAsciiDigit) || state[2] is not ('0' or '1' or '2'))
+            throw new InvalidDataException($"FTX-1 returned invalid radio state '{state}'.");
+        return state[2] switch
+        {
+            '0' => "RX",
+            '1' => "TX",
+            _ => "TX INHIBIT"
+        };
     }
 
     public RadioStatus GetStatus()

@@ -6,18 +6,18 @@ namespace RigCommander;
 
 public static class RadioFactory
 {
-    public static IRadio Create(RadioProfileSettings profile)
+    public static IRadio Create(RadioProfileSettings profile, ILoggerFactory? loggerFactory = null)
     {
         return profile.Kind switch
         {
-            RadioProfileKind.Icom => CreateIcom(profile),
-            RadioProfileKind.Yaesu => CreateYaesu(profile),
+            RadioProfileKind.Icom => CreateIcom(profile, loggerFactory),
+            RadioProfileKind.Yaesu => CreateYaesu(profile, loggerFactory),
             _ => throw new InvalidOperationException($"Unsupported radio kind '{profile.Kind}'.")
         };
     }
 
 #pragma warning disable CA1859
-    private static IRadio CreateIcom(RadioProfileSettings profile)
+    private static IRadio CreateIcom(RadioProfileSettings profile, ILoggerFactory? loggerFactory)
     {
         if (profile.Icom is null)
             throw new InvalidOperationException($"Profile '{profile.Name}' is missing its Icom block.");
@@ -25,13 +25,15 @@ public static class RadioFactory
         var icom = profile.Icom;
         return profile.Name switch
         {
-            "IC-7410" => new IC_7410(portName: icom.PortName, baudRate: icom.BaudRate, radioAddress: icom.RadioAddress, controllerAddress: icom.ControllerAddress),
-            "IC-9100" => new IC_9100(portName: icom.PortName, baudRate: icom.BaudRate, radioAddress: icom.RadioAddress, controllerAddress: icom.ControllerAddress),
+            "IC-7410" => new IC_7410(portName: icom.PortName, baudRate: icom.BaudRate, radioAddress: icom.RadioAddress, controllerAddress: icom.ControllerAddress,
+                logger: loggerFactory?.CreateLogger<CivIcomSerial>()),
+            "IC-9100" => new IC_9100(portName: icom.PortName, baudRate: icom.BaudRate, radioAddress: icom.RadioAddress, controllerAddress: icom.ControllerAddress,
+                logger: loggerFactory?.CreateLogger<CivIcomSerial>()),
             _ => throw new InvalidOperationException($"Unsupported radio name '{profile.Name}'.")
         };
     }
 
-    private static IRadio CreateYaesu(RadioProfileSettings profile)
+    private static IRadio CreateYaesu(RadioProfileSettings profile, ILoggerFactory? loggerFactory)
     {
         if (profile.Yaesu is null)
             throw new InvalidOperationException($"Profile '{profile.Name}' is missing its Yaesu block.");
@@ -45,7 +47,8 @@ public static class RadioFactory
                 rtsEnable: yaesu.RtsEnable,
                 replyDelayMs: yaesu.ReplyDelayMs,
                 readTimeoutMs: yaesu.ReadTimeoutMs,
-                stopBits: yaesu.StopBits);
+                stopBits: yaesu.StopBits,
+                logger: loggerFactory?.CreateLogger<FTX_1>());
 
         return new FT_897(
             portName: yaesu.PortName,
@@ -53,6 +56,7 @@ public static class RadioFactory
             dtrEnable: yaesu.DtrEnable,
             rtsEnable: yaesu.RtsEnable,
             replyDelayMs: yaesu.ReplyDelayMs,
-            readTimeoutMs: yaesu.ReadTimeoutMs);
+            readTimeoutMs: yaesu.ReadTimeoutMs,
+            logger: loggerFactory?.CreateLogger<FT_897>());
     }
 }
