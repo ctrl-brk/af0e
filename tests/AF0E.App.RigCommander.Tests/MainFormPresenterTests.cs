@@ -11,6 +11,61 @@ namespace RigCommander.Tests;
 public sealed class MainFormPresenterTests
 {
     [Fact]
+    public void BuildServerLabel_ShowsAndRefreshesRuntimeMulticastInterface()
+    {
+        var settings = new RigCommanderSettings
+        {
+            AdifUdp = new AdifUdpSettings { Forwarding = new AdifForwardingSettings { Enabled = true } }
+        };
+        string? selected = null;
+        var presenter = new MainFormPresenter(settings, null, () => selected);
+        var url = new Uri("http://localhost:5050");
+        presenter.BuildServerLabel(url).Should().Contain("automatic, awaiting multicast join");
+
+        selected = "Loopback Pseudo-Interface 1 (127.0.0.1)";
+        presenter.BuildServerLabel(url).Should().Contain(selected);
+        selected = "Ethernet (192.0.2.10)";
+        presenter.BuildServerLabel(url).Should().Contain(selected).And.NotContain("Loopback");
+
+        selected = null;
+        presenter.BuildServerLabel(url).Should().Contain("automatic, awaiting multicast join").And.NotContain("192.0.2.10");
+    }
+
+    [Fact]
+    public void BuildInitialState_ShowsConfiguredMulticastInterface()
+    {
+        var settings = new RigCommanderSettings
+        {
+            AdifUdp = new AdifUdpSettings
+            {
+                Forwarding = new AdifForwardingSettings { Enabled = true },
+                Multicast = new AdifMulticastSettings { InterfaceName = "Radio LAN" }
+            }
+        };
+        var state = new MainFormPresenter(settings, null).BuildInitialState(new Uri("http://localhost:5050"));
+        state.ServerLabelText.Should().Contain("multicast 224.0.0.1:2237 (Radio LAN)");
+    }
+
+    [Theory]
+    [InlineData(true, true, "multicast 224.0.0.1:2237 (automatic, awaiting multicast join), unicast 0.0.0.0:2238, unicast 0.0.0.0:2239")]
+    [InlineData(true, false, "multicast 224.0.0.1:2237 (automatic, awaiting multicast join)")]
+    [InlineData(false, true, "unicast 0.0.0.0:2238, unicast 0.0.0.0:2239")]
+    public void BuildInitialState_ShowsEnabledUdpTransports(bool multicast, bool unicast, string expected)
+    {
+        var settings = new RigCommanderSettings
+        {
+            AdifUdp = new AdifUdpSettings
+            {
+                Forwarding = new AdifForwardingSettings { Enabled = true },
+                Multicast = new AdifMulticastSettings { Enabled = multicast },
+                Unicast = new AdifUnicastSettings { Enabled = unicast, Ports = [2238, 2239] }
+            }
+        };
+        var state = new MainFormPresenter(settings, null).BuildInitialState(new Uri("http://localhost:5050"));
+        state.ServerLabelText.Should().EndWith($"Forwarding: {expected}");
+    }
+
+    [Fact]
     public void BuildInitialState_UsesServerAndProfile_AndReadsStartupRegistration()
     {
         var startupSpy = new StartupRegistrationSpy { IsEnabledResult = true };

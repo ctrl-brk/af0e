@@ -14,6 +14,52 @@ namespace AF0E.LogbookApi.UnitTests;
 
 public sealed class HamEventAssignmentTests
 {
+    [Fact]
+    public async Task CreateAndUpdateQsoPreserveSatelliteFields()
+    {
+        using var db = await CreateDatabaseAsync();
+        var qso = CreateQso();
+        qso.SatName = "HO-113";
+        qso.FreqRx = 145_861_913;
+        qso.BandRx = "2M";
+        qso.SatMode = "UV";
+        qso.PropMode = "SAT";
+
+        var result = await CreateQsoAsync(qso, db);
+        db.ChangeTracker.Clear();
+        var stored = await db.Log.SingleAsync(log => log.ColPrimaryKey == result.Id);
+        Assert.Equal("HO-113", stored.ColSatName);
+        Assert.Equal(145_861_913, stored.ColFreqRx);
+        Assert.Equal("2m", stored.ColBandRx);
+        Assert.Equal("UV", stored.ColSatMode);
+        Assert.Equal("SAT", stored.ColPropMode);
+        Assert.Equal(stored.ColSatName, result.SatName);
+        Assert.Equal(stored.ColFreqRx, result.FreqRx);
+        Assert.Equal(stored.ColBandRx, result.BandRx);
+        Assert.Equal(stored.ColSatMode, result.SatMode);
+        Assert.Equal(stored.ColPropMode, result.PropMode);
+
+        result.SatName = "AO-123";
+        result.FreqRx = 435_409_580;
+        result.BandRx = "70CM";
+        result.SatMode = "VU";
+        var updated = await LogbookHandlers.UpdateQsoDetails(result, db, new AllowAuthorizationService(),
+            new HttpContextAccessor(), new NullEventsPublisher(), CancellationToken.None);
+        db.ChangeTracker.Clear();
+        stored = await db.Log.SingleAsync(log => log.ColPrimaryKey == result.Id);
+        Assert.NotNull(updated);
+        Assert.Equal("AO-123", stored.ColSatName);
+        Assert.Equal(435_409_580, stored.ColFreqRx);
+        Assert.Equal("70cm", stored.ColBandRx);
+        Assert.Equal("VU", stored.ColSatMode);
+        Assert.Equal("SAT", stored.ColPropMode);
+        Assert.Equal(stored.ColSatName, updated.SatName);
+        Assert.Equal(stored.ColFreqRx, updated.FreqRx);
+        Assert.Equal(stored.ColBandRx, updated.BandRx);
+        Assert.Equal(stored.ColSatMode, updated.SatMode);
+        Assert.Equal(stored.ColPropMode, updated.PropMode);
+    }
+
     [Theory]
     [InlineData("|AF0E|", true)]
     [InlineData("|AF0E|W1AW|", true)]
