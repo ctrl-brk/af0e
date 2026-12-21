@@ -71,14 +71,16 @@ public sealed partial class MainForm : Form
     {
     }
 
-    public MainForm(IHost app, Uri serverUrl, RigCommanderSettings settings, ActivationIdStore activationIdStore)
+    public MainForm(IHost app, Uri serverUrl, RigCommanderSettings settings, ActivationIdStore activationIdStore,
+        AdifUdpBroadcastListener? adifUdpListener = null)
         : this(
             serverUrl,
             settings,
             new HostShutdownService(app),
             new WindowsStartupRegistration("RigCommander"),
             activationIdStore,
-            IsDesignerHosted())
+            IsDesignerHosted(),
+            adifUdpListener)
     {
     }
 
@@ -88,18 +90,35 @@ public sealed partial class MainForm : Form
         IHostShutdownService? hostShutdownService,
         IStartupRegistration? startupRegistration,
         ActivationIdStore? activationIdStore,
-        bool isDesignTime)
+        bool isDesignTime,
+        AdifUdpBroadcastListener? adifUdpListener = null)
     {
         _hostShutdownService = hostShutdownService;
         _activationIdStore = activationIdStore;
         _activationIdValidationService = isDesignTime || !settings.AdifUdp.Forwarding.Enabled
             ? null
             : new ActivationIdValidationService(settings.LogbookApiUrl!, settings.AdifUdp.Forwarding);
-        _presenter = new MainFormPresenter(settings, startupRegistration);
+        _presenter = new MainFormPresenter(settings, startupRegistration,
+            adifUdpListener is null ? null : () => adifUdpListener.SelectedMulticastInterface);
 
         InitializeComponent();
 
         ApplyRuntimeState(serverUrl, isDesignTime);
+
+        if (!isDesignTime && adifUdpListener is not null)
+        {
+            components ??= new Container();
+#pragma warning disable CA2000 // The form's component container owns and disposes the timer.
+            var statusTimer = new System.Windows.Forms.Timer(components) { Interval = 1000 };
+#pragma warning restore CA2000
+            statusTimer.Tick += (_, _) =>
+            {
+                var label = _presenter.BuildServerLabel(serverUrl);
+                if (_serverLabel.Text != label)
+                    _serverLabel.Text = label;
+            };
+            statusTimer.Start();
+        }
 
         _trayShell = isDesignTime
             ? null

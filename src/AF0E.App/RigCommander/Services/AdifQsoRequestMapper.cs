@@ -48,6 +48,10 @@ public static class AdifQsoRequestMapper
         payload.Qso.Grid = FirstNonEmpty(fields, "GRIDSQUARE");
         payload.Qso.MyGrid = FirstNonEmpty(fields, "MY_GRIDSQUARE");
         payload.Qso.Comment = FirstNonEmpty(fields, "COMMENT");
+        payload.Qso.SatName = FirstNonEmpty(fields, "SAT_NAME");
+        payload.Qso.BandRx = FirstNonEmpty(fields, "BAND_RX");
+        payload.Qso.SatMode = FirstNonEmpty(fields, "SAT_MODE");
+        payload.Qso.PropMode = FirstNonEmpty(fields, "PROP_MODE");
         if (TryParseDouble(fields, "FREQ", out var freqMhz))
             payload.Qso.Freq = freqMhz < 1000 ? freqMhz * 1000000 : freqMhz; //we need to convert MHz to Hz for the API
 
@@ -139,5 +143,9 @@ public sealed class QsoPayload
     public string? MyGrid { get; set; }
     public double? Freq { get; set; }
     public double? FreqRx { get; set; }
+    public string? BandRx { get; set; }
+    public string? SatName { get; set; }
+    public string? SatMode { get; set; }
+    public string? PropMode { get; set; }
     public string? Comment { get; set; }
 }

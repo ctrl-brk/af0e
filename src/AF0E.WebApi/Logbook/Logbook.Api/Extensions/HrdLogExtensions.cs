@@ -1,4 +1,5 @@
 ﻿using AF0E.DB.Models;
+using AF0E.Common.Radio;
 using Logbook.Api.Models;
 using Logbook.Api.Responses;
 
@@ -19,8 +20,13 @@ public static class HrdLogExtensions
         {
             log.ColCall = qso.Call;
             log.ColTimeOn = qso.Date;
-            log.ColBand = qso.Band;
+            log.ColBand = RadioHelper.NormalizeBand(qso.Band);
             log.ColFreq = qso.Freq;
+            log.ColFreqRx = qso.FreqRx;
+            log.ColBandRx = RadioHelper.NormalizeBand(qso.BandRx);
+            log.ColSatName = N(qso.SatName);
+            log.ColSatMode = N(qso.SatMode);
+            log.ColPropMode = N(qso.PropMode);
             log.ColMode = qso.Mode;
             log.ColRstSent = N(qso.RstSent);
             log.ColRstRcvd = N(qso.RstRcvd);

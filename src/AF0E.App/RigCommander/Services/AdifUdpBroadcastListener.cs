@@ -26,125 +26,165 @@ public sealed class AdifUdpBroadcastListener(
     // Bind to IPAddress.Any is fast, so short intervals are enough.
     private static readonly int[] _recreateRetryDelaysSeconds = [2, 5, 10, 15, 30];
 
-    private UdpClient _udpClient = CreateUdpClient(settings);
+    private readonly List<ListenerSocket> _listeners = [];
+    private readonly Lock _packetLock = new();
+    private readonly CancellationTokenSource _shutdownCts = new();
     private readonly Dictionary<string, DateTime> _recentRecordFingerprints = new(StringComparer.OrdinalIgnoreCase);
-    private volatile CancellationTokenSource? _socketCts;
-    // Prevents multiple simultaneous reconnections when NetworkAddressChanged fires repeatedly.
-    private volatile bool _reconnecting;
     private bool _started;
+    private bool _disposed;
+    private volatile string? _selectedMulticastInterface;
+    public string? SelectedMulticastInterface => _selectedMulticastInterface;
+
+    private sealed class ListenerSocket(int port, string? group, UdpClient client)
+    {
+        public int Port { get; } = port;
+        public string? Group { get; } = group;
+        public UdpClient Client { get; set; } = client;
+        public volatile bool Reconnecting;
+        private readonly Lock _cancellationLock = new();
+        private CancellationTokenSource? _receiveCts;
+
+        public void SetReceiveCancellation(CancellationTokenSource? cts)
+        {
+            lock (_cancellationLock)
+                _receiveCts = cts;
+        }
+
+        public void CancelReceive()
+        {
+            lock (_cancellationLock)
+                _receiveCts?.Cancel();
+        }
+    }
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
         if (_started)
             return Task.CompletedTask;
 
+        ObjectDisposedException.ThrowIf(_disposed, this);
         _started = true;
 
-        if (settings.JoinMulticastGroup)
-            logger.LogInformation("ADIF UDP listener joining multicast group {Group}", settings.MulticastGroup);
+        if (!settings.Enabled)
+            return Task.CompletedTask;
 
-        logger.LogInformation("ADIF UDP listener started on UDP port {Port}", settings.Port);
-        return Task.Run(() => StartWithMulticastAsync(cancellationToken), cancellationToken);
+        if (settings.Multicast.Enabled)
+            AddListener(settings.Multicast.Port, settings.Multicast.Group);
+        if (settings.Unicast.Enabled)
+        {
+            foreach (var port in settings.Unicast.EffectivePorts)
+                AddListener(port, null);
+        }
+
+        return RunListenersAsync(cancellationToken);
     }
 
-    private async Task StartWithMulticastAsync(CancellationToken cancellationToken)
+    private void AddListener(int port, string? group)
     {
-        // Fire-and-forget: don't await the multicast join so the listen loop starts immediately
-        // and can receive unicast packets while multicast routing finishes initialising.
-        _ = TryJoinMulticastGroupAsync(_udpClient, cancellationToken);
-        await ListenLoopAsync(cancellationToken);
-    }
-
-    private async Task ListenLoopAsync(CancellationToken cancellationToken)
-    {
-        SystemEvents.PowerModeChanged += OnPowerModeChanged;
-        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
-
         try
         {
-            while (!cancellationToken.IsCancellationRequested)
-            {
-                UdpReceiveResult packet;
+#pragma warning disable CA2000 // Listener sockets are owned and disposed by this service.
+            _listeners.Add(new ListenerSocket(port, group, CreateUdpClient(port, group is not null)));
+#pragma warning restore CA2000
+            logger.LogInformation("ADIF UDP {Transport} listener started on port {Port}; multicast group {Group}",
+                group is null ? "unicast" : "multicast", port, group);
+            activityLog?.LogInformation($"[ADIF UDP] Listening on {group ?? "unicast"} port {port}.");
+        }
+        catch (SocketException ex)
+        {
+            logger.LogError(ex, "Failed to bind ADIF UDP listener on port {Port}", port);
+            activityLog?.LogError($"[ADIF UDP] Failed to listen on port {port}: {ex.Message}");
+        }
+    }
 
-                // Per-socket CTS: allows power/network events to abort the current ReceiveAsync
-                // without cancelling the overall listener.
-                var socketCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                _socketCts = socketCts;
-
-                try
-                {
-                    packet = await _udpClient.ReceiveAsync(socketCts.Token);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    socketCts.Dispose();
-                    break;
-                }
-                catch (OperationCanceledException)
-                {
-                    // socketCts was cancelled by a power-resume or network-change event.
-                    socketCts.Dispose();
-                    _socketCts = null;
-                    if (!await RecreateUdpClientAsync(cancellationToken))
-                        break;
-                    continue;
-                }
-                catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
-                {
-                    socketCts.Dispose();
-                    break;
-                }
-                catch (ObjectDisposedException)
-                {
-                    // Socket was disposed due to a failed recreation — do not spin.
-                    socketCts.Dispose();
-                    _socketCts = null;
-                    logger.LogWarning("ADIF UDP socket was disposed unexpectedly; recreating socket");
-                    if (!await RecreateUdpClientAsync(cancellationToken))
-                        break;
-                    continue;
-                }
-                catch (SocketException ex)
-                {
-                    // Socket became invalid (e.g. ICMP port unreachable, interface reset).
-                    socketCts.Dispose();
-                    _socketCts = null;
-                    logger.LogWarning(ex, "ADIF UDP socket error ({ErrorCode}); recreating socket", ex.SocketErrorCode);
-                    activityLog?.LogWarning($"[ADIF UDP] Socket error ({ex.SocketErrorCode}); reconnecting...");
-                    if (!await RecreateUdpClientAsync(cancellationToken))
-                        break;
-                    continue;
-                }
-                catch (Exception ex)
-                {
-                    socketCts.Dispose();
-                    _socketCts = null;
-                    logger.LogWarning(ex, "ADIF UDP receive failed; listener continues running");
-                    continue;
-                }
-
-                socketCts.Dispose();
-                _socketCts = null;
-
-                if (packet.Buffer.Length == 0)
-                    continue;
-
-                try
-                {
-                    ProcessPacket(packet.Buffer, packet.RemoteEndPoint);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "ADIF UDP packet processing failed for packet from {RemoteEndPoint}; listener continues running", packet.RemoteEndPoint);
-                    activityLog?.LogError($"[ADIF UDP] Failed to process packet from {packet.RemoteEndPoint}. See log for details.");
-                }
-            }
+    private async Task RunListenersAsync(CancellationToken cancellationToken)
+    {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdownCts.Token);
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+        try
+        {
+            await Task.WhenAll(_listeners.Select(listener => ListenLoopAsync(listener, lifetime.Token)));
         }
         finally
         {
             NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
-            logger.LogInformation("ADIF UDP listener stopped");
+            foreach (var listener in _listeners)
+                listener.Client.Dispose();
+        }
+    }
+
+    private async Task ListenLoopAsync(ListenerSocket listener, CancellationToken cancellationToken)
+    {
+        _ = TryJoinMulticastGroupAsync(listener.Client, listener.Group, cancellationToken);
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var reconnect = false;
+                using var socketCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                listener.SetReceiveCancellation(socketCts);
+                try
+                {
+                    var packet = await listener.Client.ReceiveAsync(socketCts.Token);
+                    if (packet.Buffer.Length > 0)
+                    {
+                        try
+                        {
+                            lock (_packetLock)
+                                ProcessPacket(packet.Buffer, packet.RemoteEndPoint, listener.Port);
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.LogError(ex, "ADIF UDP packet processing failed on port {Port} from {RemoteEndPoint}; listener continues running",
+                                listener.Port, packet.RemoteEndPoint);
+                            activityLog?.LogError($"[ADIF UDP] Failed to process packet on port {listener.Port} from {packet.RemoteEndPoint}. See log for details.");
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (OperationCanceledException)
+                {
+                    reconnect = true;
+                }
+                catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (ObjectDisposedException)
+                {
+                    logger.LogWarning("ADIF UDP socket on port {Port} was disposed unexpectedly; recreating socket", listener.Port);
+                    reconnect = true;
+                }
+                catch (SocketException ex)
+                {
+                    logger.LogWarning(ex, "ADIF UDP socket error ({ErrorCode}) on port {Port}; recreating socket", ex.SocketErrorCode, listener.Port);
+                    activityLog?.LogWarning($"[ADIF UDP] Socket error ({ex.SocketErrorCode}) on port {listener.Port}; reconnecting...");
+                    reconnect = true;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "ADIF UDP receive failed on port {Port}; listener continues running", listener.Port);
+                }
+                finally
+                {
+                    listener.SetReceiveCancellation(null);
+                }
+
+                if (reconnect && !await RecreateUdpClientAsync(listener, cancellationToken))
+                    break;
+            }
+        }
+        finally
+        {
+            if (listener.Group is not null)
+                _selectedMulticastInterface = null;
+            listener.Client.Dispose();
+            logger.LogInformation("ADIF UDP listener stopped on port {Port}", listener.Port);
         }
     }
 
@@ -153,30 +193,34 @@ public sealed class AdifUdpBroadcastListener(
         if (e.Mode != PowerModes.Resume)
             return;
 
-        if (_reconnecting)
-            return;
-
-        logger.LogInformation("PC waking from sleep; ADIF UDP socket will be recreated");
+        logger.LogInformation("PC waking from sleep; ADIF UDP sockets will be recreated");
         activityLog?.LogInformation("[ADIF UDP] PC resumed from sleep; reconnecting...");
-        _socketCts?.Cancel();
+        CancelReceives();
     }
 
     private void OnNetworkAddressChanged(object? sender, EventArgs e)
     {
-        // This event fires many times per network change. Ignore if we are already handling one.
-        if (_reconnecting)
-            return;
-
-        logger.LogInformation("Network address changed; ADIF UDP socket will be recreated");
+        logger.LogInformation("Network address changed; ADIF UDP sockets will be recreated");
         activityLog?.LogInformation("[ADIF UDP] Network changed; reconnecting...");
-        _socketCts?.Cancel();
+        CancelReceives();
+    }
+
+    private void CancelReceives()
+    {
+        foreach (var listener in _listeners)
+        {
+            if (!listener.Reconnecting)
+                listener.CancelReceive();
+        }
     }
 
     /// <returns><c>true</c> if the socket was successfully recreated; <c>false</c> if all attempts
     /// failed and the listen loop should exit (the app must be restarted to resume).</returns>
-    private async Task<bool> RecreateUdpClientAsync(CancellationToken cancellationToken)
+    private async Task<bool> RecreateUdpClientAsync(ListenerSocket listener, CancellationToken cancellationToken)
     {
-        _reconnecting = true;
+        if (listener.Group is not null)
+            _selectedMulticastInterface = null;
+        listener.Reconnecting = true;
         try
         {
             // Brief pause to let the network stack settle and suppress the flood of
@@ -184,37 +228,34 @@ public sealed class AdifUdpBroadcastListener(
             try { await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken); }
             catch (OperationCanceledException) { return false; }
 
-            // Explicitly close the socket at the OS level before disposing the managed wrapper
-            // to avoid WSAEADDRINUSE on the very first bind attempt.
-            try { _udpClient.Client.Close(); } catch { /* ignore */ }
-            try { _udpClient.Dispose(); } catch { /* ignore */ }
+            listener.Client.Dispose();
 
             for (var attempt = 1; attempt <= _recreateRetryDelaysSeconds.Length + 1; attempt++)
             {
                 try
                 {
-                    _udpClient = CreateUdpClient(settings);
-                    logger.LogInformation("ADIF UDP socket recreated on port {Port} (attempt {Attempt})", settings.Port, attempt);
-                    activityLog?.LogInformation($"[ADIF UDP] Reconnected on port {settings.Port}.");
+                    listener.Client = CreateUdpClient(listener.Port, listener.Group is not null);
+                    logger.LogInformation("ADIF UDP socket recreated on port {Port} (attempt {Attempt})", listener.Port, attempt);
+                    activityLog?.LogInformation($"[ADIF UDP] Reconnected on port {listener.Port}.");
                     // Fire-and-forget multicast join — don't block the listen loop resuming.
-                    _ = TryJoinMulticastGroupAsync(_udpClient, cancellationToken);
+                    _ = TryJoinMulticastGroupAsync(listener.Client, listener.Group, cancellationToken);
                     return true;
                 }
                 catch (Exception ex) when (attempt <= _recreateRetryDelaysSeconds.Length)
                 {
                     var delaySec = _recreateRetryDelaysSeconds[attempt - 1];
                     logger.LogWarning(ex,
-                        "ADIF UDP socket recreation attempt {Attempt} failed ({ErrorType}: {ErrorMessage}); retrying in {Delay}s",
-                        attempt, ex.GetType().Name, ex.Message, delaySec);
+                        "ADIF UDP socket recreation attempt {Attempt} on port {Port} failed ({ErrorType}: {ErrorMessage}); retrying in {Delay}s",
+                        attempt, listener.Port, ex.GetType().Name, ex.Message, delaySec);
                     try { await Task.Delay(TimeSpan.FromSeconds(delaySec), cancellationToken); }
                     catch (OperationCanceledException) { return false; }
                 }
                 catch (Exception ex)
                 {
                     logger.LogError(ex,
-                        "ADIF UDP socket could not be recreated after {Attempts} attempts ({ErrorType}: {ErrorMessage}); listener will stop. Restart RigCommander to resume",
-                        attempt, ex.GetType().Name, ex.Message);
-                    activityLog?.LogError($"[ADIF UDP] Failed to reconnect after {attempt} attempts. Restart RigCommander to resume.");
+                        "ADIF UDP socket on port {Port} could not be recreated after {Attempts} attempts ({ErrorType}: {ErrorMessage}); listener will stop. Restart RigCommander to resume",
+                        listener.Port, attempt, ex.GetType().Name, ex.Message);
+                    activityLog?.LogError($"[ADIF UDP] Failed to reconnect port {listener.Port} after {attempt} attempts. Restart RigCommander to resume.");
                     return false;
                 }
             }
@@ -223,18 +264,25 @@ public sealed class AdifUdpBroadcastListener(
         }
         finally
         {
-            _reconnecting = false;
+            listener.Reconnecting = false;
         }
     }
 
-    private void ProcessPacket(byte[] packetBytes, IPEndPoint remoteEndPoint)
+    private void ProcessPacket(byte[] packetBytes, IPEndPoint remoteEndPoint, int localPort)
     {
         if (!TryExtractAdifPayload(packetBytes, settings, out var adifPayload, out var sourceDescription, out var diagnostics))
         {
             if (settings.LogUnknownFormats)
-                logger.LogDebug("Received UDP packet from {RemoteEndPoint}: {Diagnostics}", remoteEndPoint, diagnostics);
+                logger.LogDebug("Received UDP packet on port {Port} from {RemoteEndPoint}: {Diagnostics}", localPort, remoteEndPoint, diagnostics);
             return;
         }
+
+        var logPayload = adifPayload
+            .Replace("\r", "\\r", StringComparison.Ordinal)
+            .Replace("\n", "\\n", StringComparison.Ordinal);
+        logger.LogDebug("Received ADIF UDP packet on port {Port} from {RemoteEndPoint}; source={Source}; ADIF={RawAdif}",
+            localPort, remoteEndPoint, sourceDescription, logPayload);
+        activityLog?.LogDebug($"[ADIF UDP] Port {localPort}, {sourceDescription}, sender={remoteEndPoint}: {logPayload}");
 
         var records = AdifParser.Parse(adifPayload);
 
@@ -270,7 +318,6 @@ public sealed class AdifUdpBroadcastListener(
             return;
         }
 
-        activityLog?.LogDebug($"[ADIF UDP] {sourceDescription}: {FormatPayloadForActivity(adifPayload)}");
         activityLog?.LogDebug($"[ADIF UDP] Parsed {uniqueIndexes.Count} record(s) from {remoteEndPoint}");
 
         for (var i = 0; i < uniqueIndexes.Count; i++)
@@ -297,64 +344,92 @@ public sealed class AdifUdpBroadcastListener(
             activityLog?.LogDebug($"[ADIF UDP] Ignored {duplicateCount} duplicate record(s) from {remoteEndPoint}.");
     }
 
-    private static string FormatPayloadForActivity(string payload)
-    {
-        var normalized = payload
-            .Replace("\r", "\\r", StringComparison.Ordinal)
-            .Replace("\n", "\\n", StringComparison.Ordinal);
-
-        const int maxLength = 400;
-        return normalized.Length <= maxLength
-            ? normalized
-            : normalized[..maxLength] + "...";
-    }
-
     /// <summary>
     /// Creates and binds a UDP socket. Multicast group join is intentionally excluded here —
     /// it is done separately because <c>IP_ADD_MEMBERSHIP</c> can fail with WSAEHOSTUNREACH
     /// after sleep/wake even when the bind itself succeeds, and the two operations need
     /// independent retry logic.
     /// </summary>
-    private static UdpClient CreateUdpClient(AdifUdpSettings settings)
+    private static UdpClient CreateUdpClient(int port, bool multicast)
     {
         var udpClient = new UdpClient(AddressFamily.InterNetwork)
         {
-            ExclusiveAddressUse = false
+            ExclusiveAddressUse = !multicast
         };
 
-        udpClient.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-        udpClient.Client.Bind(new IPEndPoint(IPAddress.Any, settings.Port));
-
-        return udpClient;
+        try
+        {
+            if (multicast)
+                udpClient.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            udpClient.Client.Bind(new IPEndPoint(IPAddress.Any, port));
+            return udpClient;
+        }
+        catch
+        {
+            udpClient.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
-    /// Attempts to join the multicast group on <paramref name="udpClient"/>. Retries a few times
-    /// with short delays because <c>IP_ADD_MEMBERSHIP</c> frequently throws WSAEHOSTUNREACH right
-    /// after sleep/wake while multicast routing is still initializing. If all attempts fail the
-    /// socket keeps working for unicast traffic only. The <paramref name="udpClient"/> parameter
+    /// Retries failed multicast joins until success or cancellation. Network and power events
+    /// recreate the socket and start a new join attempt. The <paramref name="udpClient"/> parameter
     /// is captured explicitly so that background retries don't accidentally operate on a
     /// replaced/disposed socket if the listener recreates its socket in the meantime.
     /// </summary>
-    private async Task TryJoinMulticastGroupAsync(UdpClient udpClient, CancellationToken cancellationToken)
+    internal async Task TryJoinMulticastGroupAsync(UdpClient udpClient, string? groupAddress, CancellationToken cancellationToken)
     {
-        if (!settings.JoinMulticastGroup)
+        if (groupAddress is null)
             return;
 
-        var group = IPAddress.Parse(settings.MulticastGroup);
-        var joined = false;
+        var group = IPAddress.Parse(groupAddress);
+        string? lastInterfaceError = null;
+        string? lastAvailableAdapters = null;
+        string? lastSelection = null;
 
         while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
-                udpClient.JoinMulticastGroup(group);
-
-                if (!joined)
+                ObjectDisposedException.ThrowIf(udpClient.Client is null, udpClient);
+                var localAddress = MulticastInterfaceResolver.Resolve(settings.Multicast.InterfaceName, group,
+                    out var selectedName, out var availableAdapters, out var interfaceError);
+                if (!string.Equals(lastAvailableAdapters, availableAdapters, StringComparison.Ordinal))
                 {
-                    joined = true;
-                    logger.LogInformation("Joined multicast group {Group}", settings.MulticastGroup);
+                    logger.LogInformation("ADIF UDP multicast available adapters: {Adapters}", availableAdapters);
+                    activityLog?.LogInformation($"[ADIF UDP] Multicast available adapters: {availableAdapters}");
+                    lastAvailableAdapters = availableAdapters;
                 }
+
+                if (localAddress is null)
+                {
+                    if (!string.Equals(lastInterfaceError, interfaceError, StringComparison.Ordinal))
+                    {
+                        logger.LogWarning("{InterfaceError}", interfaceError);
+                        activityLog?.LogWarning($"[ADIF UDP] {interfaceError}");
+                        lastInterfaceError = interfaceError;
+                    }
+                    lastSelection = null;
+                    await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+                    continue;
+                }
+                lastInterfaceError = null;
+
+                var selectionMode = string.IsNullOrWhiteSpace(settings.Multicast.InterfaceName) ? "automatic" : "configured";
+                var selection = $"{selectedName} ({localAddress}), {selectionMode}";
+                if (!string.Equals(lastSelection, selection, StringComparison.Ordinal))
+                {
+                    logger.LogInformation("Selected ADIF UDP multicast interface: {Selection}", selection);
+                    activityLog?.LogInformation($"[ADIF UDP] Selected multicast interface: {selection}");
+                    lastSelection = selection;
+                }
+                udpClient.JoinMulticastGroup(group, localAddress);
+                _selectedMulticastInterface = $"{selectedName} ({localAddress})";
+
+                logger.LogInformation("Joined multicast group {Group} using interface {Interface} at {LocalAddress}",
+                    groupAddress, selectedName, localAddress);
+                activityLog?.LogInformation($"[ADIF UDP] Joined {groupAddress} using {selectedName} ({localAddress}).");
+                return;
             }
             catch (ObjectDisposedException) { return; } // socket replaced — stop
             catch (OperationCanceledException) { return; }
@@ -362,16 +437,32 @@ public sealed class AdifUdpBroadcastListener(
             {
                 // Already a member — socket is still receiving multicast packets, nothing to do.
                 // No drop+rejoin: that would create a packet-loss window between the two calls.
+                return;
             }
-            catch
+            catch (SocketException ex)
             {
-                // Route not available (WSJT-X not running) — retry silently next cycle.
-                joined = false;
+                LogMulticastJoinFailure(ex, groupAddress);
+            }
+            catch (NetworkInformationException ex)
+            {
+                logger.LogWarning(ex, "Unable to inspect network adapters for ADIF UDP multicast; retrying in 30 seconds");
+                activityLog?.LogWarning($"[ADIF UDP] Unable to inspect network adapters: {ex.Message}. Retrying in 30 seconds.");
             }
 
             try { await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken); }
             catch (OperationCanceledException) { return; }
         }
+    }
+
+    internal void LogMulticastJoinFailure(SocketException exception, string groupAddress)
+    {
+        if (exception.SocketErrorCode is SocketError.HostUnreachable or SocketError.NetworkUnreachable or SocketError.NetworkDown)
+        {
+            logger.LogDebug(exception, "Multicast route unavailable for ADIF UDP group {Group}; retrying in 30 seconds", groupAddress);
+            return;
+        }
+
+        logger.LogWarning(exception, "Failed to join ADIF UDP multicast group {Group}; retrying in 30 seconds", groupAddress);
     }
 
     private static bool TryExtractAdifPayload(byte[] packetBytes, AdifUdpSettings settings, out string adifPayload, out string sourceDescription, out string diagnostics)
@@ -519,9 +610,13 @@ public sealed class AdifUdpBroadcastListener(
 
     public void Dispose()
     {
-        _socketCts?.Cancel();
-        _socketCts?.Dispose();
-        _udpClient.Dispose();
+        if (_disposed)
+            return;
+        _disposed = true;
+        _shutdownCts.Cancel();
+        foreach (var listener in _listeners)
+            listener.Client.Dispose();
+        _shutdownCts.Dispose();
     }
 
     private bool IsDuplicateWithinWindow(string fingerprint, DateTime nowUtc)
@@ -617,4 +712,3 @@ public sealed class AdifUdpBroadcastListener(
             ? raw.Trim().ToUpperInvariant()
             : null;
 }
-

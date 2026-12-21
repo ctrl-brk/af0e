@@ -44,6 +44,96 @@ Baud: 1200
 Device: WinKeyer 3
 ```
 
+## ADIF UDP reception
+
+Configure multicast and unicast independently under `RigCommander:AdifUdp`:
+
+```json
+{
+  "Enabled": true,
+  "Multicast": {
+    "Enabled": true,
+    "Port": 2237,
+    "Group": "224.0.0.1",
+    "InterfaceName": ""
+  },
+  "Unicast": {
+    "Enabled": true,
+    "Ports": [2238]
+  },
+  "AcceptWsjtxFormat": true,
+  "AcceptRawAdif": true,
+  "LogUnknownFormats": true
+}
+```
+
+WSJT-X can continue sending to `224.0.0.1:2237`. Configure S.A.T. in HRD mode
+to send to the RigCommander PC's LAN IP on port `2238`. Additional unicast
+ports can be added to `Unicast:Ports`. If `Ports` is omitted, unicast defaults
+to `2238`; an explicitly configured list replaces that default. Allow the enabled UDP ports through
+Windows Firewall on the appropriate network profile.
+
+Set `Multicast:InterfaceName` to the adapter's name, for example
+`"Ethernet 2.5Gb"`, to join through that adapter rather than letting Windows
+choose. Matching is case-insensitive. The current IPv4 address is resolved on
+each join attempt, including after network changes, so DHCP address changes
+do not require editing the configuration. Leave it null or empty for automatic
+selection. Automatic selection first prefers an active adapter whose name
+contains `loopback` (case-insensitive) and has a usable IPv4 address, for
+same-PC WSJT-X multicast. Otherwise it follows Windows' default multicast
+rule: the lowest-metric IPv4 route to `224.0.0.0`. An explicitly configured
+`InterfaceName` overrides this preference. Both modes log the selected
+adapter's actual name and IPv4 address, plus the available adapters and their
+status. The GUI also displays the listener's joined adapter name and IPv4
+address, including automatic selections, and refreshes after reconnection.
+Before an automatic join succeeds, it displays an awaiting-join status.
+Adapter diagnostics appear at Information level in the Activity Log and application log. Changed
+selections and adapter lists are logged again without repeating unchanged
+details on every retry. If Windows cannot select a usable route, that failure
+is reported; RigCommander does not guess another adapter.
+WSJT-X must send multicast through the same interface.
+
+If the configured adapter is missing, disconnected, or has no usable IPv4
+address, the Activity Log and application log show its name and a list of
+adapter names, status, and IPv4 addresses. Unchanged diagnostics are not
+repeated every retry. Failed multicast joins retry every 30 seconds while
+unicast reception continues independently. Once joined successfully (or
+already a member), the retry loop stops. Network changes and sleep/resume
+events recreate the socket and start a new join attempt.
+
+Each port has its own IPv4 socket, bound to all local interfaces. Only the
+multicast socket joins a group and permits port sharing; unicast sockets
+reserve their ports exclusively to avoid competing receivers. Enabled ports
+must be distinct. Each transport can be disabled independently, or `Enabled`
+can disable all ADIF reception.
+
+Both formats are accepted on every socket and use the same parsing, duplicate
+suppression, and API forwarding pipeline. A failed bind or reconnection is
+reported with its port without stopping other listeners. Packet details appear
+at Debug level in the Activity Log. Every recognized raw ADIF or WSJT-X ADIF
+packet is logged at Debug in both logs before parsing or duplicate suppression,
+including its full payload, source format, sender, and receiving port. Line
+breaks are escaped and duplicate or invalid records are included.
+Failed multicast joins retry every 30 seconds;
+known unavailable-route errors are logged at Debug, while unexpected join
+failures remain warnings. Joining a group does not require WSJT-X to be running.
+S.A.T.'s single-space packet is ignored as
+non-ADIF. Records rejected by the mapper (for example, missing `BAND`) are
+logged at Warning level in both logs with the rejection reason, source,
+sender, and full ADIF payload. Line breaks are escaped as `\r` and `\n`
+to keep each rejected payload in one log entry.
+
+ADIF forwarding also preserves `SAT_NAME`, `FREQ_RX`, `BAND_RX`, `SAT_MODE`,
+and `PROP_MODE`. Receive frequency uses the existing MHz-to-Hz conversion;
+satellite and propagation values are uppercased, and the API normalizes
+receive bands (for example, `2m`). These optional fields are stored and
+returned with QSO details. Deploy the updated Logbook API as well as
+RigCommander to persist all of these fields.
+
+When upgrading an existing configuration, replace `AdifUdp:Port`,
+`JoinMulticastGroup`, and `MulticastGroup` with the nested `Multicast` and
+`Unicast` settings above. Leave the existing `Forwarding` block unchanged.
+
 ## Radio command logging
 
 Debug intent entries describe each requested operation before its raw commands,

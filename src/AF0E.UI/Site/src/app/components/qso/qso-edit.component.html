@@ -379,6 +379,47 @@
           </div>
         </p-fieldset>
 
+        <p-fieldset legend="SAT" [toggleable]="true" [collapsed]="true">
+          <div class="qso-form-fields inner">
+            <p-floatlabel class="w-ddl" variant="on">
+              <p-select
+                formControlName="bandRx"
+                inputId="bandRx"
+                [options]="bandOptions"
+                optionLabel="label"
+                optionValue="value"
+              />
+              <label for="bandRx">RX Band</label>
+            </p-floatlabel>
+
+            <p-floatlabel class="w-freq" variant="on">
+              <p-inputnumber
+                mode="decimal"
+                formControlName="freqRx"
+                inputId="freqRx"
+                [minFractionDigits]="0"
+                [maxFractionDigits]="3"
+              />
+              <label for="freqRx">RX Frequency (Hz)</label>
+            </p-floatlabel>
+
+            <p-floatlabel variant="on">
+              <input pInputText formControlName="satName" id="satName" />
+              <label for="satName">Satellite</label>
+            </p-floatlabel>
+
+            <p-floatlabel variant="on">
+              <input pInputText formControlName="satMode" id="satMode" />
+              <label for="satMode">SAT Mode</label>
+            </p-floatlabel>
+
+            <p-floatlabel class="w-zone" variant="on">
+              <input pInputText formControlName="propMode" id="propMode" />
+              <label for="propMode">Propagation</label>
+            </p-floatlabel>
+          </div>
+        </p-fieldset>
+
         <p-fieldset
           legend="Events"
           [toggleable]="true"

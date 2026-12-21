@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 using AF0E.DB.Models;
+using AF0E.Common.Radio;
 // ReSharper disable AutoPropertyCanBeMadeGetOnly.Global
 
 namespace Logbook.Api.Models;
@@ -53,6 +54,7 @@ public sealed class QsoDetails
         p2p = log.PotaHunting.Count > 0;
         SatName = log.ColSatName;
         SatMode = log.ColSatMode;
+        PropMode = log.ColPropMode;
         Contest = log.ColContestId;
         SiteComment = log.SiteComment;
         // Admin-only fields
@@ -99,6 +101,7 @@ public sealed class QsoDetails
     public bool p2p { get; set; }
     public string? SatName { get; set; }
     public string? SatMode { get; set; }
+    public string? PropMode { get; set; }
     public string? Contest { get; set; }
     public string? SiteComment { get; set; }
     public List<int> HamEventIds { get; set; } = [];
@@ -118,8 +121,13 @@ public sealed class QsoDetails
         {
             ColCall = Call.ToUpperInvariant(),
             ColTimeOn = Date,
-            ColBand = Band,
+            ColBand = RadioHelper.NormalizeBand(Band),
             ColFreq = Freq,
+            ColFreqRx = FreqRx,
+            ColBandRx = RadioHelper.NormalizeBand(BandRx),
+            ColSatName = N(SatName),
+            ColSatMode = N(SatMode),
+            ColPropMode = N(PropMode),
             ColMode = Mode,
             ColRstSent = N(RstSent),
             ColRstRcvd = N(RstRcvd),
