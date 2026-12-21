@@ -9,6 +9,35 @@ namespace RigCommander.Tests;
 public sealed class Ftx1CwAssistTests
 {
     [Theory]
+    [InlineData("RI00000000;", "RX")]
+    [InlineData("RI00010000;", "TX")]
+    [InlineData("RI00020000;", "TX INHIBIT")]
+    public void GetTransmitState_ReadsRadioStateWithoutSendingSettings(string reply, string expected)
+    {
+        var queries = new List<string>();
+        var cat = new Ftx1CatProtocol(_ => throw new InvalidOperationException("Unexpected write."), command =>
+        {
+            queries.Add(command);
+            return reply;
+        });
+
+        Assert.Equal(expected, cat.GetTransmitState());
+        Assert.Equal(["RI0;"], queries);
+    }
+
+    [Theory]
+    [InlineData("RI00030000;")]
+    [InlineData("RI000X0000;")]
+    [InlineData("RI10000000;")]
+    [InlineData("RI0000000;")]
+    public void GetTransmitState_RejectsInvalidReplies(string reply)
+    {
+        var cat = new Ftx1CatProtocol(_ => throw new InvalidOperationException("Unexpected write."), _ => reply);
+
+        Assert.Throws<InvalidDataException>(() => cat.GetTransmitState());
+    }
+
+    [Theory]
     [InlineData('3', false, "CO020000;")]
     [InlineData('3', true, "CO020001;")]
     [InlineData('7', false, "CO020000;")]
