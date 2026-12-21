@@ -2,21 +2,23 @@
 
 namespace RigCommander.Presentation;
 
-public sealed class MainFormPresenter(RigCommanderSettings settings, IStartupRegistration? startupRegistration)
+public sealed class MainFormPresenter(RigCommanderSettings settings, IStartupRegistration? startupRegistration,
+    Func<string?>? multicastInterface = null)
 {
     private bool _shownOnce;
 
     public MainFormViewState BuildInitialState(Uri serverUrl)
     {
-        var listening = BuildListeningLabel(settings);
-
         return new MainFormViewState(
-            ServerLabelText: $"Server: {serverUrl}{Environment.NewLine}Radio: {settings.ActiveProfile}{Environment.NewLine}Forwarding: {listening}",
+            ServerLabelText: BuildServerLabel(serverUrl),
             RunAtStartupEnabled: startupRegistration?.IsEnabled() ?? false,
             ActivationIdInputEnabled: settings.AdifUdp.Forwarding.Enabled);
     }
 
-    private static string BuildListeningLabel(RigCommanderSettings settings)
+    public string BuildServerLabel(Uri serverUrl) =>
+        $"Server: {serverUrl}{Environment.NewLine}Radio: {settings.ActiveProfile}{Environment.NewLine}Forwarding: {BuildListeningLabel()}";
+
+    private string BuildListeningLabel()
     {
         if (!settings.AdifUdp.Forwarding.Enabled)
             return "disabled";
@@ -24,10 +26,19 @@ public sealed class MainFormPresenter(RigCommanderSettings settings, IStartupReg
         if (!settings.AdifUdp.Enabled)
             return "disabled";
 
-        if (settings.AdifUdp.JoinMulticastGroup)
-            return $"{settings.AdifUdp.MulticastGroup}:{settings.AdifUdp.Port}";
-
-        return $"0.0.0.0:{settings.AdifUdp.Port}";
+        var endpoints = new List<string>();
+        if (settings.AdifUdp.Multicast.Enabled)
+        {
+            var multicast = settings.AdifUdp.Multicast;
+            var selected = multicastInterface?.Invoke();
+            var interfaceLabel = !string.IsNullOrWhiteSpace(selected) ? $" ({selected})"
+                : !string.IsNullOrWhiteSpace(multicast.InterfaceName) ? $" ({multicast.InterfaceName})"
+                : " (automatic, awaiting multicast join)";
+            endpoints.Add($"multicast {multicast.Group}:{multicast.Port}{interfaceLabel}");
+        }
+        if (settings.AdifUdp.Unicast.Enabled)
+            endpoints.AddRange(settings.AdifUdp.Unicast.EffectivePorts.Select(port => $"unicast 0.0.0.0:{port}"));
+        return string.Join(", ", endpoints);
     }
 
     public bool ShouldStartMinimizedOnShown()

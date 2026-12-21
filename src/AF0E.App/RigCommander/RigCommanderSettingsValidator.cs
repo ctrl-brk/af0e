@@ -59,20 +59,30 @@ public sealed class RigCommanderSettingsValidator : IValidateOptions<RigCommande
         if (options.StatusDelayMs < 0)
             errors.Add("RigCommander:StatusDelayMs must be zero or greater.");
 
-        if (options.AdifUdp.Port is <= 0 or > 65535)
-            errors.Add("RigCommander:AdifUdp:Port must be a valid port number between 1 and 65535.");
-
-        if (options.AdifUdp.JoinMulticastGroup)
+        if (options.AdifUdp.Multicast.Enabled)
         {
-            if (string.IsNullOrWhiteSpace(options.AdifUdp.MulticastGroup))
-            {
-                errors.Add("RigCommander:AdifUdp:MulticastGroup is required when JoinMulticastGroup is enabled.");
-            }
-            else if (!IPAddress.TryParse(options.AdifUdp.MulticastGroup, out var multicastAddress) || !IsIpv4Multicast(multicastAddress))
-            {
-                errors.Add("RigCommander:AdifUdp:MulticastGroup must be a valid IPv4 multicast address (224.0.0.0 to 239.255.255.255).");
-            }
+            if (options.AdifUdp.Multicast.Port is <= 0 or > 65535)
+                errors.Add("RigCommander:AdifUdp:Multicast:Port must be between 1 and 65535.");
+
+            if (!IPAddress.TryParse(options.AdifUdp.Multicast.Group, out var multicastAddress) || !IsIpv4Multicast(multicastAddress))
+                errors.Add("RigCommander:AdifUdp:Multicast:Group must be a valid IPv4 multicast address (224.0.0.0 to 239.255.255.255).");
         }
+
+        if (options.AdifUdp.Unicast.Enabled)
+        {
+            var ports = options.AdifUdp.Unicast.EffectivePorts;
+            if (ports.Count == 0 || ports.Any(p => p is <= 0 or > 65535))
+                errors.Add("RigCommander:AdifUdp:Unicast:Ports must contain ports between 1 and 65535.");
+
+            if (ports.Distinct().Count() != ports.Count)
+                errors.Add("RigCommander:AdifUdp:Unicast:Ports must not contain duplicates.");
+
+            if (options.AdifUdp.Multicast.Enabled && ports.Contains(options.AdifUdp.Multicast.Port))
+                errors.Add("RigCommander:AdifUdp:Unicast:Ports must not include the multicast port.");
+        }
+
+        if (options.AdifUdp.Enabled && !options.AdifUdp.Multicast.Enabled && !options.AdifUdp.Unicast.Enabled)
+            errors.Add("RigCommander:AdifUdp requires at least one enabled transport.");
 
         if (options.AdifUdp is { AcceptWsjtxFormat: false, AcceptRawAdif: false })
             errors.Add("RigCommander:AdifUdp must accept at least one format (AcceptWsjtxFormat or AcceptRawAdif).");

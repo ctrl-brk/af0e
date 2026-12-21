@@ -112,8 +112,13 @@ public sealed class AdifApiForwarder(
 
         if (!AdifQsoRequestMapper.TryMap(item.Fields, activationId, out var payload, out var mappingError))
         {
-            logger.LogWarning("Skipping ADIF forward because mapping failed: {Error}", mappingError);
-            activityLog?.LogWarning($"[ADIF UDP] Skipped API forward: {mappingError}");
+            var rawAdif = item.RawAdif
+                .Replace("\r", "\\r", StringComparison.Ordinal)
+                .Replace("\n", "\\n", StringComparison.Ordinal);
+            logger.LogWarning(
+                "Skipping ADIF forward because mapping failed: {Error}; source={Source}; sender={RemoteEndPoint}; ADIF={RawAdif}",
+                mappingError, item.Source, item.RemoteEndPoint, rawAdif);
+            activityLog?.LogWarning($"[ADIF UDP] Skipped API forward: {mappingError}; source={item.Source}; sender={item.RemoteEndPoint}; ADIF={rawAdif}");
             return;
         }
 

@@ -151,12 +151,13 @@ try
         }
     }
 
+    AdifUdpBroadcastListener? adifUdpListener = null;
     if (settings.AdifUdp.Enabled)
     {
         try
         {
 #pragma warning disable CA2000
-            var adifUdpListener = new AdifUdpBroadcastListener(
+            adifUdpListener = new AdifUdpBroadcastListener(
                 settings.AdifUdp,
                 app.Services.GetRequiredService<ILogger<AdifUdpBroadcastListener>>(),
                 scriptActivityLog,
@@ -167,7 +168,7 @@ try
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to start ADIF UDP listener on port {Port}", settings.AdifUdp.Port);
+            logger.LogError(ex, "Failed to start ADIF UDP listeners");
         }
     }
 
@@ -202,7 +203,7 @@ try
     _ = app.RunAsync(serverUri.ToString());
 
     // Start the WinForms shell
-    using var mainForm = new MainForm(app, serverUri, settings, activationIdStore);
+    using var mainForm = new MainForm(app, serverUri, settings, activationIdStore, adifUdpListener);
     var mainFormRef = new WeakReference<MainForm>(mainForm);
 
     void OnWarningOrErrorLogged(string message)

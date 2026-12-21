@@ -34,13 +34,27 @@ public sealed class RigCommanderSettings
 public sealed class AdifUdpSettings
 {
     public bool Enabled { get; init; } = true;
-    public int Port { get; init; } = 2237;
-    public bool JoinMulticastGroup { get; init; } = true;
-    public string MulticastGroup { get; init; } = "224.0.0.1";
+    public AdifMulticastSettings Multicast { get; init; } = new();
+    public AdifUnicastSettings Unicast { get; init; } = new();
     public bool AcceptWsjtxFormat { get; init; } = true;
     public bool AcceptRawAdif { get; init; } = true;
     public bool LogUnknownFormats { get; init; } = true;
     public AdifForwardingSettings Forwarding { get; init; } = new();
+}
+
+public sealed class AdifMulticastSettings
+{
+    public bool Enabled { get; init; } = true;
+    public int Port { get; init; } = 2237;
+    public string Group { get; init; } = "224.0.0.1";
+    public string? InterfaceName { get; init; }
+}
+
+public sealed class AdifUnicastSettings
+{
+    public bool Enabled { get; init; } = true;
+    public List<int>? Ports { get; init; }
+    internal IReadOnlyList<int> EffectivePorts => Ports ?? [2238];
 }
 
 public sealed class AdifForwardingSettings
