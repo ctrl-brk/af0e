@@ -17,6 +17,202 @@ namespace RigCommander.Tests;
 public sealed class RadioEndpointsTests
 {
     [Theory]
+    [InlineData("status")]
+    [InlineData("frequency")]
+    [InlineData("mode")]
+    [InlineData("att")]
+    [InlineData("apf")]
+    public async Task MultipleRadios_GetTargetsOnlyNamedRadio(string command)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        using var first = new StatefulRadio(7_100_000);
+        using var second = new StatefulRadio(14_250_000);
+        app.RegisterRadioEndpoints(new Dictionary<string, IRadio> { ["first"] = first, ["second"] = second },
+            "first", new RigCommanderSettings(), NullLogger.Instance);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        using var response = await client.GetAsync(new Uri($"/radios/SECOND/{command}", UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        first.Connections.Should().Be(0);
+        second.Connections.Should().Be(1);
+        if (command is "status" or "frequency")
+        {
+            using var body = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>();
+            body!.RootElement.GetProperty("frequencyHz").GetInt64().Should().Be(14_250_000);
+        }
+    }
+
+    [Theory]
+    [InlineData("status", "{\"FrequencyHz\":14250000,\"Mode\":\"CW\"}")]
+    [InlineData("frequency", "{\"FrequencyHz\":14250000}")]
+    [InlineData("mode", "{\"Mode\":\"CW\"}")]
+    [InlineData("nr", "{\"Enabled\":true}")]
+    [InlineData("nb", "{\"Enabled\":true}")]
+    [InlineData("att", "{\"Enabled\":true}")]
+    [InlineData("apf", "{\"Enabled\":true}")]
+    [InlineData("zin", null)]
+    public async Task MultipleRadios_PostTargetsOnlyNamedRadio(string command, string? payload)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        using var first = new StatefulRadio(7_100_000);
+        using var second = new StatefulRadio(14_000_000);
+        app.RegisterRadioEndpoints(new Dictionary<string, IRadio> { ["first"] = first, ["second"] = second },
+            "first", new RigCommanderSettings { StatusDelayMs = 0 }, NullLogger.Instance);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var content = payload is null ? null : new StringContent(payload, System.Text.Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync(new Uri($"/radios/second/{command}", UriKind.Relative), content);
+
+        response.StatusCode.Should().Be(command == "zin" ? HttpStatusCode.Accepted : HttpStatusCode.OK);
+        first.Connections.Should().Be(0);
+        first.Commands.Should().BeEmpty();
+        second.Commands.Should().Contain(command == "status" ? "frequency" : command);
+    }
+
+    [Fact]
+    public async Task MultipleRadios_DefaultAliasSharesInstanceAndExplicitRequestsDoNotSwitchIt()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        using var first = new StatefulRadio(7_100_000);
+        using var second = new StatefulRadio(14_000_000);
+        app.RegisterRadioEndpoints(new Dictionary<string, IRadio> { ["first"] = first, ["second"] = second },
+            "first", new RigCommanderSettings { StatusDelayMs = 0 }, NullLogger.Instance);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        using var firstSet = await client.PostAsJsonAsync("/radios/first/frequency", new SetFrequencyRequest(7_200_000));
+        using var secondSet = await client.PostAsJsonAsync("/radios/second/frequency", new SetFrequencyRequest(14_250_000));
+        using var aliasGet = await client.GetAsync(new Uri("/radio/frequency", UriKind.Relative));
+        using var body = await aliasGet.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>();
+
+        firstSet.StatusCode.Should().Be(HttpStatusCode.OK);
+        secondSet.StatusCode.Should().Be(HttpStatusCode.OK);
+        aliasGet.StatusCode.Should().Be(HttpStatusCode.OK);
+        body!.RootElement.GetProperty("frequencyHz").GetInt64().Should().Be(7_200_000);
+        first.Frequency.Should().Be(7_200_000);
+        second.Frequency.Should().Be(14_250_000);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MultipleRadios_UnknownNameNeverFallsBack(bool post)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        using var radio = new StatefulRadio(7_100_000);
+        app.RegisterRadioEndpoints(new Dictionary<string, IRadio> { ["first"] = radio },
+            "first", new RigCommanderSettings(), NullLogger.Instance);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        using var response = post
+            ? await client.PostAsJsonAsync("/radios/missing/status", new SetStatusRequest(14_250_000, null, null))
+            : await client.GetAsync(new Uri("/radios/missing/status", UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        radio.Connections.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task MultipleRadios_ListAndConfigDoNotConnect()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        using var first = new StatefulRadio(7_100_000);
+        using var second = new StatefulRadio(14_000_000);
+        app.RegisterRadioEndpoints(new Dictionary<string, IRadio> { ["first"] = first, ["second"] = second },
+            "first", new RigCommanderSettings(), NullLogger.Instance);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        using var response = await client.GetAsync(new Uri("/radios", UriKind.Relative));
+        using var config = await client.GetAsync(new Uri("/config", UriKind.Relative));
+        using var body = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        config.StatusCode.Should().Be(HttpStatusCode.OK);
+        body!.RootElement.GetProperty("defaultRadio").GetString().Should().Be("first");
+        body.RootElement.GetProperty("radios").EnumerateArray().Select(x => x.GetString()).Should().Equal("first", "second");
+        first.Connections.Should().Be(0);
+        second.Connections.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task MultipleRadios_BlockedRadioDoesNotBlockAnother()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        using var first = new StatefulRadio(7_100_000, () =>
+        {
+            started.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("Test did not release the blocked radio.");
+        });
+        using var second = new StatefulRadio(14_250_000);
+        app.RegisterRadioEndpoints(new Dictionary<string, IRadio> { ["first"] = first, ["second"] = second },
+            "first", new RigCommanderSettings(), NullLogger.Instance);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        var blocked = client.GetAsync(new Uri("/radios/first/frequency", UriKind.Relative));
+
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var response = await client.GetAsync(new Uri("/radios/second/frequency", UriKind.Relative))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            blocked.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            release.Set();
+            using var response = await blocked.ConfigureAwait(true);
+        }
+    }
+
+    [Fact]
+    public async Task MultipleRadios_CommunicationFailureIsIsolated()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        using var first = new StatefulRadio(7_100_000, () => throw new TimeoutException("Radio disconnected."));
+        using var second = new StatefulRadio(14_250_000);
+        app.RegisterRadioEndpoints(new Dictionary<string, IRadio> { ["first"] = first, ["second"] = second },
+            "first", new RigCommanderSettings(), NullLogger.Instance);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        using var failed = await client.GetAsync(new Uri("/radios/first/status", UriKind.Relative));
+        using var succeeded = await client.GetAsync(new Uri("/radios/second/status", UriKind.Relative));
+
+        failed.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        succeeded.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Attenuator_ReturnsVerifiedState(bool enabled)
@@ -303,6 +499,76 @@ public sealed class RadioEndpointsTests
         using var response = await client.PostAsJsonAsync("/radio/frequency", new SetFrequencyRequest(500_000_000));
 
         response.StatusCode.Should().Be(expected);
+    }
+
+    private sealed class StatefulRadio(long frequency, Action? beforeRead = null) : IRadio, ICwAssistRadio, IAttenuatorRadio
+    {
+        private readonly Lock _lock = new();
+        private string _mode = "USB";
+        private bool _noiseReduction;
+        private bool _noiseBlanker;
+        private bool _attenuator;
+        private bool _apf;
+        public long Frequency { get; private set; } = frequency;
+        public int Connections { get; private set; }
+        public List<string> Commands { get; } = [];
+
+        public T WithConnection<T>(Func<T> action)
+        {
+            lock (_lock)
+            {
+                Connections++;
+                return action();
+            }
+        }
+
+        public long GetFrequency()
+        {
+            beforeRead?.Invoke();
+            return Frequency;
+        }
+
+        public void SetFrequency(long frequencyHz)
+        {
+            Commands.Add("frequency");
+            Frequency = frequencyHz;
+        }
+
+        public void SetMode(string modeText, byte filter)
+        {
+            Commands.Add("mode");
+            _mode = modeText;
+        }
+
+        public void SetNoiseReduction(bool enabled)
+        {
+            Commands.Add("nr");
+            _noiseReduction = enabled;
+        }
+
+        public void SetNoiseBlanker(bool enabled)
+        {
+            Commands.Add("nb");
+            _noiseBlanker = enabled;
+        }
+
+        public bool GetAttenuator() => _attenuator;
+        public void SetAttenuator(bool enabled)
+        {
+            Commands.Add("att");
+            _attenuator = enabled;
+        }
+
+        public bool GetAudioPeakFilter() => _apf;
+        public void SetAudioPeakFilter(bool enabled)
+        {
+            Commands.Add("apf");
+            _apf = enabled;
+        }
+
+        public void AutoZeroBeat() => Commands.Add("zin");
+        public RadioStatus GetStatus() => new(GetFrequency(), _mode, 1, false, _noiseReduction, _noiseBlanker, false);
+        public void Dispose() {}
     }
 
     private sealed class ProtocolRadio(Ftx1CatProtocol cat) : IRadio, ICwAssistRadio, IAttenuatorRadio

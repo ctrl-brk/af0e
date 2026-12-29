@@ -11,6 +11,88 @@ public sealed class RigCommanderSettingsValidatorTests
 {
     private readonly RigCommanderSettingsValidator _validator = new();
 
+    [Theory]
+    [InlineData("radio/one")]
+    [InlineData("{id}")]
+    [InlineData("radio?")]
+    [InlineData("radio one")]
+    [InlineData("radio#1")]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void Validate_RejectsNamesThatCannotBeRadioIds(string radioName)
+    {
+        var settings = new RigCommanderSettings
+        {
+            ListenPort = "5050",
+            Profiles = [new RadioProfileSettings
+            {
+                Name = "FTX-1",
+                RadioName = radioName,
+                Kind = RadioProfileKind.Yaesu,
+                Yaesu = new YaesuSettings { PortName = "COM1", BaudRate = 38400 }
+            }]
+        };
+
+        var result = _validator.Validate(Options.DefaultName, settings);
+
+        result.Failures.Should().Contain(f => f.Contains("for radio URLs", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Desk", "desk")]
+    [InlineData("IC-7410", null)]
+    public void Validate_RejectsDuplicateRadioNamesIncludingProfileFallback(string firstName, string? secondName)
+    {
+        var settings = new RigCommanderSettings
+        {
+            ListenPort = "5050",
+            Profiles =
+            [
+                new RadioProfileSettings
+                {
+                    Name = "IC-9100", RadioName = firstName,
+                    Icom = new IcomSettings { PortName = "COM1", BaudRate = 19200 }
+                },
+                new RadioProfileSettings
+                {
+                    Name = "IC-7410", RadioName = secondName,
+                    Icom = new IcomSettings { PortName = "COM2", BaudRate = 19200 }
+                }
+            ]
+        };
+
+        var result = _validator.Validate(Options.DefaultName, settings);
+
+        result.Failures.Should().Contain(f => f.Contains("duplicate radio names", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_AllowsIndependentRadioNamesWhileDefaultUsesProfileName()
+    {
+        var settings = new RigCommanderSettings
+        {
+            ListenPort = "5050",
+            ActiveProfile = "FTX-1",
+            Profiles =
+            [
+                new RadioProfileSettings
+                {
+                    Name = "IC-9100", RadioName = "desk",
+                    Icom = new IcomSettings { PortName = "COM1", BaudRate = 19200 }
+                },
+                new RadioProfileSettings
+                {
+                    Name = "FTX-1", RadioName = "portable", Kind = RadioProfileKind.Yaesu,
+                    Yaesu = new YaesuSettings { PortName = "COM2", BaudRate = 38400 }
+                }
+            ]
+        };
+
+        var result = _validator.Validate(Options.DefaultName, settings);
+
+        result.Succeeded.Should().BeTrue();
+    }
+
     [Fact]
     public void Binding_RetainsConfiguredInterfaceName()
     {
