@@ -1,5 +1,7 @@
 ﻿using FluentAssertions;
 using RigCommander.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using RigCommander.Radios.Icom;
 using RigCommander.Radios.Yaesu;
 using Xunit;
@@ -10,6 +12,40 @@ namespace RigCommander.Tests;
 
 public sealed class RadioFactoryTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Registry_CreatesAllProfilesOnceAndSelectsDefaultCaseInsensitively(bool useRadioNames)
+    {
+        var settings = new RigCommanderSettings
+        {
+            ActiveProfile = "ftx-1",
+            Profiles =
+            [
+                new RadioProfileSettings
+                {
+                    Name = "IC-9100", RadioName = useRadioNames ? "desk" : null, Kind = RadioProfileKind.Icom,
+                    Icom = new IcomSettings { PortName = "COM20", BaudRate = 19200 }
+                },
+                new RadioProfileSettings
+                {
+                    Name = "FTX-1", RadioName = useRadioNames ? "portable" : null, Kind = RadioProfileKind.Yaesu,
+                    Yaesu = new YaesuSettings { PortName = "COM21", BaudRate = 38400 }
+                }
+            ]
+        };
+        using var registry = new RadioRegistry(Options.Create(settings), NullLoggerFactory.Instance);
+
+        var firstName = useRadioNames ? "desk" : "IC-9100";
+        var secondName = useRadioNames ? "portable" : "FTX-1";
+        registry.Radios.Keys.Should().Equal(firstName, secondName);
+        registry.Radios[firstName].Should().BeOfType<IC_9100>();
+        registry.DefaultName.Should().Be(secondName);
+        registry.DefaultRadio.Should().BeOfType<FTX_1>();
+        registry.DefaultRadio.Should().BeSameAs(registry.Radios[secondName.ToUpperInvariant()]);
+        registry.Radios[firstName].Should().NotBeSameAs(registry.DefaultRadio);
+    }
+
     [Fact]
     public void Create_ReturnsIcomRadio()
     {
