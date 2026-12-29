@@ -63,7 +63,9 @@ try
         .Bind(builder.Configuration.GetSection("RigCommander"))
         .ValidateOnStart();
 
-    var app = builder.Build();
+    builder.Services.AddSingleton<RadioRegistry>();
+
+    using var app = builder.Build();
 
     // Request summaries are Debug; endpoint handlers log failures separately to avoid duplicate UI notifications.
     app.UseSerilogRequestLogging(opts => opts.GetLevel = (_, _, _) => LogEventLevel.Debug);
@@ -105,26 +107,13 @@ try
     // -----------------------------------------------------------------------------
     // Radio selection
     // -----------------------------------------------------------------------------
-    // ActiveProfile determines which rig to control; falls back to the first profile when unset.
-    RadioProfileSettings activeProfile;
+    var radios = app.Services.GetRequiredService<RadioRegistry>();
+    var radio = radios.DefaultRadio;
+    app.Lifetime.ApplicationStopping.Register(radios.Dispose);
+    logger.LogInformation("Available radios: {Radios}; default radio: {DefaultRadio}",
+        string.Join(", ", radios.Radios.Keys), radios.DefaultName);
 
-    try
-    {
-        activeProfile = RadioProfileResolver.Resolve(settings);
-    }
-    catch (Exception ex)
-    {
-        logger.LogCritical(ex, "Failed to resolve the active radio profile");
-        throw new InvalidOperationException("RigCommander failed to resolve the active radio profile.", ex);
-    }
-
-#pragma warning disable CA2000
-    var radio = RadioFactory.Create(activeProfile, loggerFactory);
-#pragma warning restore CA2000
-    app.Lifetime.ApplicationStopping.Register(radio.Dispose);
-    logger.LogInformation("Using profile '{Profile}' ({Kind})", activeProfile.Name, activeProfile.Kind);
-
-    app.RegisterRadioEndpoints(radio, settings, logger);
+    app.RegisterRadioEndpoints(radios.Radios, radios.DefaultName, settings, logger);
     app.RegisterLogEndpoints(settings, logger);
 
     AdifApiForwarder? adifApiForwarder = null;

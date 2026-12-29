@@ -25,6 +25,15 @@ public sealed class RigCommanderSettingsValidator : IValidateOptions<RigCommande
         if (duplicates.Count > 0)
             errors.Add("RigCommander:Profiles contains duplicate names: " + string.Join(", ", duplicates));
 
+        var duplicateRadioNames = profiles
+            .GroupBy(p => p.EffectiveRadioName, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key)
+            .ToList();
+
+        if (duplicateRadioNames.Count > 0)
+            errors.Add("RigCommander:Profiles contains duplicate radio names: " + string.Join(", ", duplicateRadioNames));
+
         foreach (var profile in profiles)
         {
             if (string.IsNullOrWhiteSpace(profile.Name))
@@ -32,6 +41,10 @@ public sealed class RigCommanderSettingsValidator : IValidateOptions<RigCommande
                 errors.Add("RigCommander:Profiles entries require a Name.");
                 continue;
             }
+
+            if (string.IsNullOrWhiteSpace(profile.EffectiveRadioName)
+                || profile.EffectiveRadioName.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
+                errors.Add($"RigCommander:Profiles[{profile.Name}].RadioName must contain only ASCII letters, digits, '-' or '_' for radio URLs.");
 
             switch (profile.Kind)
             {
