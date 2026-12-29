@@ -2,28 +2,25 @@ insert into HamEvents (EventType, Name, Description, Url, StartDate, EndDate, Lo
 values (
  'E' -- C - contest, E - special event, D - DXpedition
  -- Name
-,'40 years EUDXF'
+,'250th Anniversary BATTLE OF TRENTON'
 -- Description
-,'The European DX Foundation (EUDXF) is the first and only all European Foundation to support DX activities.
-It was established as a non profit organisation in 1986 in the German town of Bad Bentheim by experienced DXers. 
-Our goal is to support DXers and expeditions (e.g. financial support, printing of QSL-cards, etc…)
-to allow the DX-community in Europe a fair share in their work.'
+,'To commemorate the 250th Anniversary of the historic Battle of Trenton that saved the American Revolution, the Delaware Valley Radio Association will operate special event stations on the days of those battles from its club station'
 -- Url
-,'http://www.eudxf.eu'
+,'http://www.w2zq.com/w2t'
 -- StartDate
-,'2026-11-01'
+,'2026-12-26'
 -- EndDate
-,'2026-11-30'
+,'2026-12-31'
 -- LogDueDate
 ,null
 -- QslDueDate
-,'2026-12-07'
+,'2027-01-07'
 -- QslInfo
-,'Clublog OQRS'
+,'W2T - PO Box 7024 West Trenton, NJ 08628-0024'
 -- Comments
 ,null
 -- CallSigns
-,'|DL40EUDXF|AO40EUDXF|EA6EUDXF|DU40EUDXF|HA40EUDXF|OR40EUDXF|PA40EUDXF|PB40EUDXF|PC40EUDXF|PD40EUDXF|PE40EUDXF|PF40EUDXF|PG40EUDXF|PH40EUDXF|PI40EUDXF|VI40EUDXF|'
+,'|W2T|W2P|'
 )
 
 /*

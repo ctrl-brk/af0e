@@ -80,6 +80,8 @@ public sealed class OfflineLogSettings
 public sealed class RadioProfileSettings
 {
     public string Name { get; init; } = "default";
+    public string? RadioName { get; init; }
+    internal string EffectiveRadioName => RadioName ?? Name;
     public RadioProfileKind Kind { get; init; } = RadioProfileKind.Icom;
     public IcomSettings? Icom { get; init; }
     public YaesuSettings? Yaesu { get; init; }

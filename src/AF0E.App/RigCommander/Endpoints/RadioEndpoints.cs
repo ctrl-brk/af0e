@@ -11,13 +11,38 @@ public static class RadioEndpoints
 {
     public static void RegisterRadioEndpoints(this WebApplication app, IRadio radio, RigCommanderSettings settings, ILogger logger)
     {
-        app.MapGet("/radio/att", () => GetAttenuator(radio, logger));
-        app.MapPost("/radio/att", (AttenuatorRequest request) => SetAttenuator(request, radio, logger));
-        app.MapGet("/radio/apf", () => GetAudioPeakFilter(radio, logger));
-        app.MapPost("/radio/apf", (ApfRequest request) => SetAudioPeakFilter(request, radio, logger));
-        app.MapPost("/radio/zin", () => AutoZeroBeat(radio, logger));
+        MapRadioCommands(app.MapGroup("/radio"), radio, settings, logger);
+        app.MapGet("/config", () => Results.Ok(settings))
+            .Produces(StatusCodes.Status200OK);
+    }
 
-        app.MapPost("/radio/status", (SetStatusRequest req) =>
+    public static void RegisterRadioEndpoints(this WebApplication app, IReadOnlyDictionary<string, IRadio> radios,
+        string defaultRadio, RigCommanderSettings settings, ILogger logger)
+    {
+        app.RegisterRadioEndpoints(radios[defaultRadio], settings, logger);
+        foreach (var (name, radio) in radios)
+        {
+            var group = app.MapGroup($"/radios/{name}");
+            group.AddEndpointFilter(async (context, next) =>
+            {
+                using var scope = logger.BeginScope(new Dictionary<string, object> { ["Radio"] = name });
+                return await next(context);
+            });
+            MapRadioCommands(group, radio, settings, logger);
+        }
+
+        app.MapGet("/radios", () => TypedResults.Ok(new { ok = true, defaultRadio, radios = radios.Keys }));
+    }
+
+    private static void MapRadioCommands(RouteGroupBuilder group, IRadio radio, RigCommanderSettings settings, ILogger logger)
+    {
+        group.MapGet("/att", () => GetAttenuator(radio, logger));
+        group.MapPost("/att", (AttenuatorRequest request) => SetAttenuator(request, radio, logger));
+        group.MapGet("/apf", () => GetAudioPeakFilter(radio, logger));
+        group.MapPost("/apf", (ApfRequest request) => SetAudioPeakFilter(request, radio, logger));
+        group.MapPost("/zin", () => AutoZeroBeat(radio, logger));
+
+        group.MapPost("/status", (SetStatusRequest req) =>
             {
                 var statusDelayMs = Math.Max(0, settings.StatusDelayMs);
 
@@ -79,7 +104,7 @@ public static class RadioEndpoints
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status503ServiceUnavailable);
 
-        app.MapPost("/radio/frequency", (SetFrequencyRequest req) =>
+        group.MapPost("/frequency", (SetFrequencyRequest req) =>
             {
                 var statusDelayMs = Math.Max(0, settings.StatusDelayMs);
 
@@ -126,7 +151,7 @@ public static class RadioEndpoints
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status503ServiceUnavailable);
 
-        app.MapPost("/radio/mode", (SetModeRequest req) =>
+        group.MapPost("/mode", (SetModeRequest req) =>
             {
                 if (string.IsNullOrWhiteSpace(req.Mode))
                     return Results.BadRequest(new { ok = false, error = "Mode is required." });
@@ -169,7 +194,7 @@ public static class RadioEndpoints
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status503ServiceUnavailable);
 
-        app.MapPost("/radio/nr", (NrRequest req) =>
+        group.MapPost("/nr", (NrRequest req) =>
         {
             try
             {
@@ -202,7 +227,7 @@ public static class RadioEndpoints
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status503ServiceUnavailable);
 
-        app.MapPost("/radio/nb", (NbRequest req) =>
+        group.MapPost("/nb", (NbRequest req) =>
             {
                 try
                 {
@@ -235,7 +260,7 @@ public static class RadioEndpoints
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status503ServiceUnavailable);
 
-        app.MapGet("/radio/status", () =>
+        group.MapGet("/status", () =>
             {
                 try
                 {
@@ -251,7 +276,7 @@ public static class RadioEndpoints
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status503ServiceUnavailable);
 
-        app.MapGet("/radio/frequency", () =>
+        group.MapGet("/frequency", () =>
             {
                 try
                 {
@@ -267,7 +292,7 @@ public static class RadioEndpoints
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status503ServiceUnavailable);
 
-        app.MapGet("/radio/mode", () =>
+        group.MapGet("/mode", () =>
             {
                 try
                 {
@@ -282,9 +307,6 @@ public static class RadioEndpoints
             })
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status503ServiceUnavailable);
-
-        app.MapGet("/config", () => Results.Ok(settings))
-            .Produces(StatusCodes.Status200OK);
     }
 
     private static Results<Ok<AttenuatorResponse>, BadRequest<AttenuatorErrorResponse>, JsonHttpResult<AttenuatorErrorResponse>> GetAttenuator(IRadio radio, ILogger logger)

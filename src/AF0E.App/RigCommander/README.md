@@ -134,6 +134,54 @@ When upgrading an existing configuration, replace `AdifUdp:Port`,
 `JoinMulticastGroup`, and `MulticastGroup` with the nested `Multicast` and
 `Unicast` settings above. Leave the existing `Forwarding` block unchanged.
 
+## Multiple radios
+
+All configured `RigCommander:Profiles` are available at the same time.
+Set a profile's `RadioName` to choose its URL name independently of `Name`,
+which still selects the radio model and is used by `ActiveProfile`.
+Radio names are case-insensitive, unique, and must contain only ASCII letters,
+digits, `-` or `_`. If `RadioName` is omitted, it defaults to the profile's
+`Name` for compatibility. Explicitly empty or invalid radio names are rejected.
+No radio field is needed in request bodies.
+
+For example, add `"RadioName":"desk"` to the `IC-9100` profile and
+`"RadioName":"portable"` to the `FTX-1` profile, without changing their `Name`,
+`Kind` or connection settings:
+
+```http
+GET /radios/desk/status
+GET /radios/portable/frequency
+POST /radios/portable/status
+Content-Type: application/json
+
+{"FrequencyHz":14250000,"Mode":"USB"}
+```
+
+Every existing radio command is available under this prefix: `status`,
+`frequency`, `mode`, `nr`, `nb`, `att`, `apf` and `zin`, with the same methods,
+payloads, responses and hardware capability restrictions as `/radio/...`.
+For example, POST `/radios/desk/att` accepts `{"Enabled":true}`.
+Unknown radio IDs return HTTP 404 and never select another radio.
+
+GET `/radios` lists the available IDs:
+
+```json
+{"ok":true,"defaultRadio":"portable","radios":["desk","portable"]}
+```
+
+The existing `/radio/...` routes still target `ActiveProfile`, or the first
+profile when it is unset. `ActiveProfile` continues to reference the profile's
+`Name`, not `RadioName`. Explicit requests never change this default.
+`/config` remains a single application-wide endpoint.
+
+Each profile has one persistent driver instance and its own connection lock.
+Serial ports open only when a command needs them, and close afterward.
+Commands for the same radio are serialized; different radios can run concurrently.
+Configure separate serial ports for independent radios. A communication failure
+on one radio does not prevent requests to another.
+
+WinKeyer configuration, endpoints and behavior are unchanged.
+
 ## Radio command logging
 
 Debug intent entries describe each requested operation before its raw commands,
@@ -164,12 +212,14 @@ The TX entry records a send attempt before the serial write; write failures
 continue to be reported by the existing error handling.
 
 The `FTX-1` entry is included in `RigCommander:Profiles`. Set
-`RigCommander:ActiveProfile` to `FTX-1` to select it. Its configuration uses the
+`RigCommander:ActiveProfile` to `FTX-1` to make it the default for `/radio/...`,
+or target it explicitly with `/radios/portable/...`. Its configuration uses the
 verified **Enhanced COM Port (CAT-1)** settings below; adjust them for your radio:
 
 ```json
 {
   "Name": "FTX-1",
+  "RadioName": "portable",
   "Kind": "Yaesu",
   "Yaesu": {
     "PortName": "COM7",
